@@ -41,6 +41,7 @@ Run locally with your own Advertiser API key and a client that supports stdio MC
 - Chat cards accept 4 to 6 distinct `file_ids`. A price on a chat card is refused, since ChatGPT Ads drops it, and a product template needs one.
 - Image uploads no longer require 640 x 640; OpenAI checks the size. A feed product update names the products missing from the feed.
 - A new ad group or ad missing from its parent inventory is read again twice before verification is reported incomplete.
+- Update the lockfile to `hono` 4.13.24, `@hono/node-server` 2.1.11 and `cross-spawn` 7.1.2, which fix the advisories GHSA-ghv9-86vm-4v8m, GHSA-jpvv-r467-5p4w and GHSA-4m76-xfj5-7975 among others. `npm audit --omit=dev` reports no vulnerability again.
 
 **Earlier releases**
 
