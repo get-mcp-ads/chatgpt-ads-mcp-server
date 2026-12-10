@@ -2,7 +2,7 @@
   "name": "@getmcpads/chatgpt-ads-mcp-server",
   "version": "1.0.2",
   "mcpName": "com.getmcpads/chatgpt-ads",
-  "description": "ChatGPT Ads MCP server: 30 read tools, 28 opt-in preview-first writes.",
+  "description": "ChatGPT Ads MCP server: 30 read tools, 34 opt-in preview-first writes.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.js",

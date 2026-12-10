@@ -34,8 +34,8 @@ describe("schemas and registration", () => {
   it("builds every pinned operation schema and keeps reads and writes apart", () => {
     for (const op of OPENAI_ADS_OPERATIONS) expect(() => z.object(adsOperationShape(op))).not.toThrow();
     const { tools } = setup();
-    expect(tools).toHaveLength(58);
-    expect(tools.filter(t => t.write)).toHaveLength(28);
+    expect(tools).toHaveLength(64);
+    expect(tools.filter(t => t.write)).toHaveLength(34);
     expect(tools.find(t => t.name === "openai_ads_get_conversion_insights")!.write).toBe(false);
     expect(setup({ enableWrites: false }).tools.some(t => t.write)).toBe(false);
   });

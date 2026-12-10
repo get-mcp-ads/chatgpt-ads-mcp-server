@@ -15,6 +15,17 @@ export function toolError(error: unknown, write: boolean, secret: string): ToolR
   if (error instanceof z.ZodError) {
     return { ...ok({ error: { code: "INVALID_INPUT", message: "The arguments do not match the tool schema. Nothing was sent.", fields: error.issues.map(i => ({ path: i.path.join("."), code: i.code, message: redact(i.message, secret).slice(0, 300) })), retryable: false, recoverable: true }, ...(write ? { applied: false, outcome: "rejected" } : {}) }), isError: true };
   }
+  if (error instanceof OpenAIAdsError && error.status === 429) {
+    // Throttled before anything was applied: the same approved preview can be confirmed again after retryAt.
+    const wait = Number(error.retryAfter), retryAt = new Date(Date.now() + Math.min(600, Math.max(10, Number.isFinite(wait) && wait > 0 ? wait : 30)) * 1000).toISOString();
+    return {
+      ...ok({
+        error: { code: error.code, message: `${error.message}${write ? " Nothing was created or changed." : ""}`, status: 429, requestId: error.requestId ?? null, occurredAtUtc, retryable: true, retryAt },
+        ...(write ? { applied: false, outcome: "rate_limited", retryAt, retrySafe: true, next_action: "Wait until retryAt, then confirm the same preview again with the same requestId and confirmationToken." } : {}),
+      }),
+      isError: true,
+    };
+  }
   if (error instanceof OpenAIAdsError) {
     const inputError = error.status === 400 || error.status === 409 || error.status === 422;
     return {

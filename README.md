@@ -21,7 +21,7 @@ Read campaigns, performance and conversions, and prepare changes for the ad acco
 
 The film shows hosted getmcpads with sample data. Its MCP Apps, from creative galleries and alerts to Google Sheets exports and bulk launches, belong to the hosted product. This repository provides the standalone native API tools.
 
-**30 read tools** · **28 write tools**, disabled by default.
+**30 read tools** · **34 write tools**, disabled by default.
 
 Run locally with your own Advertiser API key and a client that supports stdio MCP, such as Claude Desktop, Claude Code or Cursor. Your requests go directly to the ChatGPT Ads API. For managed connections, including supported ChatGPT setups, use the hosted option.
 
@@ -101,13 +101,13 @@ This package reads a key from the environment. It runs no browser sign-in and wr
 Writes preview by default. A call without `confirm` returns the change, the native state it was checked against and a `confirmationToken`. After the person approves the exact preview, repeat the identical call with `confirm: true` and that token. Use one `requestId` UUID per logical change; creations send it as the native `Idempotency-Key`, which OpenAI uses to avoid creating a duplicate when the same creation is sent again.
 Before applying, the server reads the native state again and refuses the write if it changed since the preview. After applying, it reads campaigns, ad groups, ads and feed products back and reports whether the change is confirmed.
 Campaigns, ad groups and ads are created paused. Activation is refused unless `OPENAI_ADS_ENABLE_ACTIVATION=true`, and previews that can start delivery carry `activationMaySpend: true`.
-A write whose outcome is uncertain is recorded as `UNKNOWN` and never resubmitted. Read the receipt with `openai_ads_get_mutation` and the native state before deciding anything else. Previews and receipts live in memory and a restart forgets them.
+A write throttled with HTTP 429 returns `outcome: "rate_limited"` with `retryAt`; nothing was applied and the same preview can be confirmed again after that time. A write whose outcome is uncertain is recorded as `UNKNOWN` and never resubmitted. Read the receipt with `openai_ads_get_mutation` and the native state before deciding anything else. Previews and receipts live in memory and a restart forgets them.
 Account checks run before every request. Unknown arguments are rejected, and nested request bodies are validated against the pinned native schemas.
 
 Requests go only to `api.ads.openai.com` with a 30 second timeout and an 8 MiB response bound. Redirects are refused. The key is removed from any provider text, and only validation errors return native messages. The API allows 600 requests per minute per endpoint and 1,200 overall; a throttled request returns `RATE_LIMITED` without a retry.
-Budgets and bids use integer micros of the account currency (1,000,000 is one unit). Reported spend, CPC and CPM use major units, CTR and conversion rates are fractions, and missing values stay `null`. Product feed prices use minor units (7999 is USD 79.99).
+Budgets and bids use integer micros of the account currency (1,000,000 is one unit). Reported spend, CPC and CPM use major units, CTR and conversion rates are fractions, and missing values stay `null`. Reach and frequency count unique people over the whole period and are never additive across days, entities or segments. Product feed prices use minor units (7999 is USD 79.99).
 
-This server exposes a reviewed subset of the API. It leaves out API key provisioning, billing and spend limit changes, account administration, partner account creation, custom audience creation and membership uploads, lead sync webhooks and SFTP credentials. New upstream endpoints are not exposed automatically.
+This server exposes a reviewed subset of the API. It leaves out API key provisioning, billing and spend limit changes, account administration, partner account creation, raw customer identifiers sent as such, audience removal, replacement and merge, lead sync webhooks and SFTP credentials. Custom audience members are normalized and SHA-256 hashed by this server before any request. New upstream endpoints are not exposed automatically.
 Use `tools/list` or [server-card.json](server-card.json) for exact schemas, `openai_ads_get_write_schema` for nested request fields, and [the official API reference](https://developers.openai.com/ads/api-reference) for provider details.
 
 ## Hosted option
@@ -140,11 +140,11 @@ Every tool is listed below. See [server-card.json](server-card.json) for complet
 | `openai_ads_get_campaigns` | List one page of campaigns. |
 | `openai_ads_get_campaign` | Read one campaign with its budget, schedule and targeting. |
 | `openai_ads_get_ad_groups` | List one page of the ad groups of a campaign. |
-| `openai_ads_get_ad_group` | Read one ad group with its bidding, context hints and product set. |
+| `openai_ads_get_ad_group` | Read one ad group with its bidding, context hints and product set, with a notice when Max Bid will become a cost target. |
 | `openai_ads_get_ads` | List one page of the ads of an ad group, with creative metadata and review status. |
-| `openai_ads_get_ad` | Read one ad with its creative and review status. |
+| `openai_ads_get_ad` | Read one ad with its creative and review status, and the fix for a rejected review. |
 | `openai_ads_list_ad_creatives` | List chat card creatives with their file IDs and signed image links, refreshing expired links. |
-| `openai_ads_get_insights` | Read performance by account, campaign, ad group or ad, with one optional country, device or platform breakdown and attribution settings. |
+| `openai_ads_get_insights` | Read performance, reach and frequency by account, campaign, ad group or ad, with one optional country, device or platform breakdown and attribution settings. |
 | `openai_ads_search_locations` | Search country, region and market location IDs for geographic targeting. |
 | `openai_ads_get_audit_logs` | List recorded changes to campaigns, ad groups and ads. |
 | `openai_ads_get_spend_limits` | Read the account's spend limit windows. |
@@ -170,7 +170,7 @@ Every tool is listed below. See [server-card.json](server-card.json) for complet
 </details>
 
 <details>
-<summary><b>28 write tools</b></summary>
+<summary><b>34 write tools</b></summary>
 
 Disabled by default. Calls preview unless explicitly confirmed. Check the configuration and exact schema before use.
 
@@ -195,7 +195,11 @@ Disabled by default. Calls preview unless explicitly confirmed. Check the config
 | `openai_ads_rename_campaign` | Rename a campaign. The name is the only field that changes. |
 | `openai_ads_rename_ad_group` | Rename an ad group. The name is the only field that changes. |
 | `openai_ads_rename_ad` | Rename an ad. The name is the only field that changes. |
-| `openai_ads_upload_image` | Upload PNG, JPEG or WebP bytes of at least 640 x 640 and return a file ID for a chat card. |
+| `openai_ads_update_campaign_status` | Pause or reactivate a campaign, showing its current status. Reactivation requires `OPENAI_ADS_ENABLE_ACTIVATION`. |
+| `openai_ads_update_ad_group_status` | Pause or reactivate an ad group, showing its current status. Reactivation requires `OPENAI_ADS_ENABLE_ACTIVATION`. |
+| `openai_ads_update_ad_status` | Pause or reactivate an ad, showing its current status. Reactivation requires `OPENAI_ADS_ENABLE_ACTIVATION`. |
+| `openai_ads_update_campaign_budget` | Change a campaign's daily or lifetime budget in major units of the account currency. The budget is the only field that changes. |
+| `openai_ads_upload_image` | Upload PNG, JPEG or WebP bytes of at most 5 MiB and return a file ID for a chat card. OpenAI checks the pixel size. |
 | `openai_ads_upload_image_url` | Have OpenAI import a public HTTPS image and return a file ID. |
 | `openai_ads_create_conversion_setting` | Create a conversion event setting for a standard or custom event. |
 | `openai_ads_create_conversion_pixel` | Create a conversion pixel. |
@@ -203,6 +207,8 @@ Disabled by default. Calls preview unless explicitly confirmed. Check the config
 | `openai_ads_update_feed_settings` | Update a feed's display name and organic-listing settings. |
 | `openai_ads_update_feed_products` | Update the title, price or availability of up to 500 existing product variants. |
 | `openai_ads_archive_feed` | Archive a product feed. |
+| `openai_ads_create_custom_audience` | Create a custom audience, empty or with first customers. Emails and phones are hashed by this server before any request. |
+| `openai_ads_add_custom_audience_members` | Add up to 10,000 hashed customers to a ready custom audience. |
 | `openai_ads_submit_bulk_job` | Submit a Bulk API job of up to 1,000 operations, validation only by default. |
 
 </details>

@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { z } from "zod";
-import { OpenAIAdsClient, OpenAIAdsError, type EntityKind } from "./client.js";
+import { OPENAI_ADS_TARGET_STRATEGIES, OpenAIAdsClient, OpenAIAdsError, openaiAdsComparable, type EntityKind } from "./client.js";
+import { AUDIENCE_DOCS, AUDIENCE_MAX_MEMBERS, registerOpenAIAudienceWrites } from "./audiences.js";
 import { OPENAI_ADS_CONTRACT_SOURCE, OPENAI_ADS_DEFINITIONS, OPENAI_ADS_OPERATIONS, adsHash, adsOperationShape, type AdsOperation } from "./schema.js";
 import { adsBulkBody, adsBulkJobId, adsBulkResultsQuery } from "./bulk.js";
 import { imageDimensions } from "./media-dimensions.js";
@@ -15,9 +16,9 @@ import { accountParam as account, type Collector, type ToolContext } from "./con
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const approval = {
-  requestId: z.string().uuid().describe("A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."),
+  requestId: z.string().guid().describe("A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."),
   confirm: z.boolean().prefault(false).describe("false returns a saved preview and changes nothing. true applies only that exact preview after the person explicitly approved it."),
-  confirmationToken: z.string().uuid().optional().describe("The confirmationToken returned by the preview of these exact arguments. Required with confirm:true."),
+  confirmationToken: z.string().guid().optional().describe("The confirmationToken returned by the preview of these exact arguments. Required with confirm:true."),
 };
 const WRITE_NOTE = "Previews by default: call without confirm to receive a saved preview and confirmationToken, then repeat the identical call with confirm:true and that token once the person approves. Creations are always paused. Budgets and bids use integer account-currency micros. Nothing is retried automatically. See openai_ads_get_write_schema for nested fields.";
 const READ_NOTE = "Native fields and pagination are preserved. See openai_ads_get_write_schema for nested request fields.";
@@ -37,6 +38,7 @@ export function adsEditableSnapshot(value: Record<string, any>) {
   if (state.creative && typeof state.creative === "object") {
     state.creative = { ...state.creative };
     if (typeof state.creative.file_id === "string") delete state.creative.image_url;
+    if (Array.isArray(state.creative.images)) state.creative.images = state.creative.images.map((i: any) => { if (!i || typeof i !== "object" || typeof i.file_id !== "string") return i; const { image_url: _url, ...rest } = i; return rest; });
   }
   return state;
 }
@@ -83,6 +85,11 @@ function feedVariantState(row: Record<string, unknown>, change: FeedVariantChang
 async function feedProductSnapshot(client: OpenAIAdsClient, id: string, args: Record<string, any>) {
   const targets = feedTargets(args);
   const response = await client.native(id, "openai_ads_get_feed_products", { feed_id: args.feed_id, body: { filters: [{ field: "item_id", operator: "in", values: targets.map(t => t.change.id) }], limit: targets.length } });
+  if (Array.isArray(response.data) && response.has_more === false && response.data.length < targets.length) {
+    const found = new Set(response.data.map((r: any) => r?.item_id));
+    const missing = targets.map(t => t.change.id).filter(v => !found.has(v));
+    throw new OpenAIAdsError(404, "PRODUCT_NOT_IN_FEED", `These products are not in feed ${args.feed_id}: ${missing.slice(0, 10).join(", ")}. This tool only updates products already in the feed. Nothing was changed.`);
+  }
   if (!Array.isArray(response.data) || response.has_more !== false || response.data.length !== targets.length) return unverifiableProducts();
   const rows = new Map<string, Record<string, unknown>>();
   for (const row of response.data) {
@@ -107,14 +114,18 @@ async function accountSnapshot(client: OpenAIAdsClient, id: string) {
 async function capture(client: OpenAIAdsClient, id: string, op: AdsOperation, args: Record<string, any>) {
   if (op.name === "openai_ads_update_feed_products") return feedProductSnapshot(client, id, args);
   const target = entity(op, args);
-  if (target) return adsEditableSnapshot(await client.entity(id, target.kind, target.id));
+  if (target) {
+    const current = await client.entity(id, target.kind, target.id), wanted = args.body?.bidding_config?.strategy;
+    if (op.name === "openai_ads_update_ad_group" && (OPENAI_ADS_TARGET_STRATEGIES as readonly string[]).includes(wanted) && (current.bidding_config as any)?.target_strategy !== wanted) throw new OpenAIAdsError(409, "TARGET_STRATEGY_MISMATCH", `This ad group does not currently use ${wanted}. Only the amount of its existing target can be changed this way; send max_bid_micros to change its strategy.`);
+    return adsEditableSnapshot(current);
+  }
   if (op.name === "openai_ads_create_ad_group") {
     const parent = await client.entity(id, "campaigns", args.body.campaign_id);
     const bidding = args.body.bidding_config, kind = parent.bidding_type;
     if (kind && bidding.billing_event_type !== (kind === "impressions" ? "impression" : "click")) throw new OpenAIAdsError(400, "INCOMPATIBLE_BILLING", "The ad group billing event must match its campaign objective.");
     const strategy = bidding.strategy ?? (bidding.max_bid_micros ? "fixed_bid" : kind === "clicks" ? "maximize_clicks" : kind === "conversions" ? "maximize_conversions" : null);
     if (!strategy || strategy === "maximize_clicks" && kind !== "clicks" || strategy === "maximize_conversions" && kind !== "conversions") throw new OpenAIAdsError(400, "INCOMPATIBLE_BIDDING", "Choose a bid strategy compatible with the parent campaign.");
-    if (strategy.startsWith("maximize_") && !(parent.budget as any)?.daily_spend_limit_micros) throw new OpenAIAdsError(400, "AUTOBID_DAILY_BUDGET_REQUIRED", "Maximize Results requires a daily campaign budget.");
+    if (strategy.startsWith("maximize_") && !(parent.budget as any)?.daily_spend_limit_micros) throw new OpenAIAdsError(400, "AUTOBID_DAILY_BUDGET_REQUIRED", "Intelligent bidding (maximize_clicks, maximize_conversions) requires a daily campaign budget.");
     if (args.body.product_set?.product_feed_id !== undefined && args.body.product_set.product_feed_id !== parent.product_feed_id) throw new OpenAIAdsError(400, "PRODUCT_FEED_MISMATCH", "The ad group product set must use its campaign's feed.");
     return adsEditableSnapshot(parent);
   }
@@ -137,7 +148,8 @@ function contains(actual: any, expected: any): boolean {
 }
 
 /** Native readback after an acknowledged write. It never submits anything. */
-async function verification(client: OpenAIAdsClient, id: string, op: AdsOperation, args: Record<string, any>, result: any) {
+const INVENTORY_RETRY_MS = [1500, 3000];
+async function verification(client: OpenAIAdsClient, id: string, op: AdsOperation, args: Record<string, any>, result: any, inventoryRetryMs: readonly number[] = INVENTORY_RETRY_MS) {
   if (op.name === "openai_ads_update_feed_products") {
     const current = await feedProductSnapshot(client, id, args);
     const expected = feedTargets(args).map(({ productId, change: { id: variantId, ...change } }) => ({ productId, variantId, ...change }));
@@ -147,17 +159,22 @@ async function verification(client: OpenAIAdsClient, id: string, op: AdsOperatio
   if (op.idempotentCreate) target = { kind: op.path.slice(1) as EntityKind, id: result.id };
   if (!target) return { confirmed: null, mode: "provider_receipt" };
   const current = await client.entity(id, target.kind, target.id);
-  const expected = { ...(args.body ?? {}) };
-  delete expected.campaign_id; delete expected.ad_group_id;
-  // Some read models omit the file ID. Compare it whenever it is returned; an expiring image URL never stands in for it.
-  if (expected.creative) { expected.creative = { ...expected.creative }; if (typeof (current.creative as Record<string, unknown> | undefined)?.file_id !== "string") delete expected.creative.file_id; }
-  if (op.path.endsWith("/pause")) expected.status = "paused";
-  if (op.path.endsWith("/activate")) expected.status = "active";
-  if (op.path.endsWith("/archive")) expected.status = "archived";
+  const body = { ...(args.body ?? {}) };
+  delete body.campaign_id; delete body.ad_group_id;
+  if (op.path.endsWith("/pause")) body.status = "paused";
+  if (op.path.endsWith("/activate")) body.status = "active";
+  if (op.path.endsWith("/archive")) body.status = "archived";
+  const { expected, actual } = openaiAdsComparable(body, current);
   let parentMembershipConfirmed: boolean | null = null;
-  if (op.name === "openai_ads_create_ad_group") parentMembershipConfirmed = (await client.list(id, "ad_groups", { parentId: args.body.campaign_id })).data.some(o => o.id === target!.id);
-  if (op.name === "openai_ads_create_ad") parentMembershipConfirmed = (await client.list(id, "ads", { parentId: args.body.ad_group_id })).data.some(o => o.id === target!.id);
-  return { confirmed: current.id === target.id && contains(current, expected) && parentMembershipConfirmed !== false, mode: "native_readback", current, parentMembershipConfirmed, ...(parentMembershipConfirmed === false ? { reason: "The provider acknowledged creation but its parent inventory does not list the entity yet. Keep the returned ID and confirm again later to reconcile; do not create a replacement." } : {}) };
+  const parent = op.name === "openai_ads_create_ad_group" ? { kind: "ad_groups" as const, id: args.body.campaign_id } : op.name === "openai_ads_create_ad" ? { kind: "ads" as const, id: args.body.ad_group_id } : null;
+  // A parent inventory lists a new child a few seconds after the child reads back: re-read briefly before reporting it missing.
+  if (parent) for (const wait of [0, ...inventoryRetryMs]) {
+    if (wait) await new Promise(r => setTimeout(r, wait));
+    parentMembershipConfirmed = (await client.list(id, parent.kind, { parentId: parent.id })).data.some(o => o.id === target!.id);
+    if (parentMembershipConfirmed) break;
+  }
+  const fieldsConfirmed = current.id === target.id && contains(actual, expected);
+  return { confirmed: fieldsConfirmed && parentMembershipConfirmed !== false, fieldsConfirmed, mode: "native_readback", current, parentMembershipConfirmed, ...(parentMembershipConfirmed === false ? { reason: "The provider acknowledged creation but its parent inventory does not list the entity yet. Keep the returned ID and confirm again later to reconcile; do not create a replacement." } : {}) };
 }
 
 const maySpend = (op: AdsOperation, args: Record<string, any>) => op.path.endsWith("/activate") || args.body?.status === "active";
@@ -179,7 +196,7 @@ export function registerOpenAINative(c: Collector, ctx: ToolContext, write: bool
       if (!write) return client.native(adAccountId, op.name, native);
       client.validateMutation(adAccountId, op, native);
       return mutations.run(adAccountId, op.name, requestId, native, confirm, confirmationToken,
-        () => capture(client, adAccountId, op, native), () => client.native(adAccountId, op.name, native, requestId), r => verification(client, adAccountId, op, native, r),
+        () => capture(client, adAccountId, op, native), () => client.native(adAccountId, op.name, native, requestId), r => verification(client, adAccountId, op, native, r, ctx.inventoryRetryMs),
         { activationMaySpend: maySpend(op, native) });
     }));
   }
@@ -202,10 +219,12 @@ export function registerOpenAINative(c: Collector, ctx: ToolContext, write: bool
       const ops = OPENAI_ADS_OPERATIONS.filter(o => !a.toolName || o.name === a.toolName);
       return {
         operations: ops, definitions: OPENAI_ADS_DEFINITIONS,
-        uploads: { binaryTool: "openai_ads_upload_image", urlTool: "openai_ads_upload_image_url", types: ["PNG", "JPEG", "WebP"], minimumDimensions: "640 x 640", maxBytes: 5242880 },
+        uploads: { binaryTool: "openai_ads_upload_image", urlTool: "openai_ads_upload_image_url", types: ["PNG", "JPEG", "WebP"], minimumDimensions: "None documented; OpenAI validates the size.", maxBytes: 5242880 },
+        costTargets: { since: "2026-11", clicks: "fixed_bid max_bid_micros reads back as bidding_config.target_strategy target_cpc with target_micros, an average cost per click that actual costs may exceed", conversions: "fixed_bid max_bid_micros reads back as target_strategy target_cpa with target_micros, an average cost per conversion of that amount", impressions: "fixed_bid is unchanged", maximize: "unchanged", changeAmount: "Update the ad group with its click billing_event_type, its existing target strategy and target_micros, without max_bid_micros.", retirement: "Max Bid and Max CPC retire on 2027-01-01" },
         campaigns: { objectives: ["impressions", "clicks", "conversions"], modes: ["standard", "product_feed", "business_agent"], strategies: ["fixed_bid", "maximize_clicks", "maximize_conversions"], budgets: ["daily", "lifetime"], creativeTypes: ["chat_card", "product_ad_template"], businessAgentPrerequisite: "An existing native business_agent_id; no provisioning endpoint is documented." },
         bulk: { submit: "openai_ads_submit_bulk_job", status: "openai_ads_get_bulk_job", results: "openai_ads_get_bulk_job_operations", source: "https://developers.openai.com/ads/bulk-api", availability: "Limited preview, enabled per account; absent from the downloadable OpenAPI document.", input: "Independent documented schema. Do not substitute single-resource bodies.", types: ["campaign.create", "campaign.update", "ad_group.create", "ad_group.update", "ad.create", "ad.update"], maxOperations: 1000, maxBytes: 16777216 },
-        exclusions: ["API key provisioning", "Billing, spend limit changes and account administration", "Partner account creation and ownership", "Custom audience creation and membership uploads", "Lead-sync webhooks", "SFTP credential provisioning"],
+        audiences: { create: "openai_ads_create_custom_audience", addMembers: "openai_ads_add_custom_audience_members", read: "openai_ads_get_custom_audience", operation: "openai_ads_get_audience_operation", identifiers: ["email", "phone (E.164)", "email_sha256", "phone_number_sha256"], hashing: "Normalized and SHA-256 hashed by this server before any request; raw identifiers are never sent, kept or returned.", maxMembersPerCall: AUDIENCE_MAX_MEMBERS, source: AUDIENCE_DOCS },
+        exclusions: ["API key provisioning", "Billing, spend limit changes and account administration", "Partner account creation and ownership", "Raw customer identifiers, GAID, and audience removal, replacement or merge", "Lead-sync webhooks", "SFTP credential provisioning"],
         source: OPENAI_ADS_CONTRACT_SOURCE, nativeEligibilityRequired: true,
       };
     }));
@@ -218,11 +237,12 @@ export function registerOpenAINative(c: Collector, ctx: ToolContext, write: bool
       return {
         account: advertiser, conversionSettings: goals, feeds,
         combinations: [{ objective: "impressions", billing: "impression", strategy: "fixed_bid", budgets: ["daily", "lifetime"] }, { objective: "clicks", billing: "click", strategy: "fixed_bid", budgets: ["daily", "lifetime"] }, { objective: "clicks", billing: "click", strategy: "maximize_clicks", budgets: ["daily"] }, { objective: "conversions", billing: "click", strategy: "fixed_bid", budgets: ["daily", "lifetime"] }, { objective: "conversions", billing: "click", strategy: "maximize_conversions", budgets: ["daily"] }],
+        bidding: { intelligent: "maximize_clicks and maximize_conversions are what Ads Manager now calls intelligent bidding: omit max_bid_micros.", targets: "On click and conversion ad groups, max_bid_micros sent with fixed_bid (or no strategy) is read back as target_cpc or target_cpa on eligible accounts: an average cost per click or per conversion that actual costs can exceed or undercut. Impression groups keep a fixed bid. To change an existing target amount, update the ad group with its click billing_event_type, its existing strategy and target_micros, without max_bid_micros.", retirement: "Max Bid and Max CPC retire on 1 January 2027: remaining fixed click and conversion bids become target_cpc and target_cpa. Choose targets from recent actual CPC or CPA; restrictive targets or weak conversion signals reduce delivery." },
         requirements: { conversions: "Exactly one active standard conversion setting owned by this account.", productFeed: "An owned, ingested feed with matching eligible products. One product_ad_template per ad group.", businessAgent: "An existing account-owned business_agent_id. The documented API has no provisioning or listing endpoint for it." },
         eligibility: "Native validation is authoritative. An empty inventory is a missing prerequisite, not a successful creation.",
       };
     }));
-    const mutationShape = { adAccountId: account, mutationId: z.string().uuid().describe("The confirmationToken or mutationId returned by a write preview or receipt.") };
+    const mutationShape = { adAccountId: account, mutationId: z.string().guid().describe("The confirmationToken or mutationId returned by a write preview or receipt.") };
     c.tool("openai_ads_get_mutation", "Read a write preview or receipt held by this server process: its state, the native state it was approved against and the result. Receipts live in memory and a restart forgets them. Never resubmit a write whose state is UNKNOWN or APPLYING.", mutationShape, handle(async raw => {
       const a = z.object(mutationShape).strict().parse(raw);
       return mutations.status(a.adAccountId, a.mutationId);
@@ -250,12 +270,13 @@ export function registerOpenAINative(c: Collector, ctx: ToolContext, write: bool
     filename: z.string().regex(/^[A-Za-z0-9_.-]{1,160}$/).describe("Plain image filename without a path. Keep it unchanged between preview and confirmation."),
     ...approval,
   };
-  c.tool("openai_ads_upload_image", `Upload PNG, JPEG or WebP bytes to the account and return the native file_id for a chat_card. The image must be at least 640 x 640 and at most 5 MiB. Never changes the account brand icon. ${WRITE_NOTE}`, uploadShape, handle(async raw => {
+  c.tool("openai_ads_upload_image", `Upload PNG, JPEG or WebP bytes to the account and return the native file_id for a chat_card. OpenAI checks the pixel size; at most 5 MiB. Never changes the account brand icon. ${WRITE_NOTE}`, uploadShape, handle(async raw => {
     const a = z.object(uploadShape).strict().parse(raw);
     if (a.bytesBase64.length % 4 !== 0) throw new OpenAIAdsError(400, "INVALID_IMAGE", "bytesBase64 is not valid base64.");
     const bytes = new Uint8Array(Buffer.from(a.bytesBase64, "base64"));
     const d = imageDimensions(bytes, a.mimeType);
-    if (!d || d.width < 640 || d.height < 640 || bytes.byteLength > 5 * 1024 * 1024) throw new OpenAIAdsError(400, "INVALID_IMAGE", "Use a valid PNG, JPEG or WebP of at least 640 x 640 and at most 5 MiB.");
+    // No pixel minimum is documented for ad images; OpenAI judges the size, this server checks the format and weight.
+    if (!d || bytes.byteLength > 5 * 1024 * 1024) throw new OpenAIAdsError(400, "INVALID_IMAGE", "Use a valid PNG, JPEG or WebP of at most 5 MiB.");
     client.scope(a.adAccountId);
     if (!client.writesEnabled) throw new OpenAIAdsError(403, "WRITES_DISABLED", "ChatGPT Ads image uploads are disabled.");
     const summary = { sha256: await adsHash(a.bytesBase64), byteLength: bytes.byteLength, mimeType: a.mimeType, filename: a.filename, dimensions: d };
@@ -270,29 +291,57 @@ export function registerOpenAINative(c: Collector, ctx: ToolContext, write: bool
     return mutations.run(a.adAccountId, "openai_ads_upload_image_url", a.requestId, { imageUrl: a.imageUrl }, a.confirm, a.confirmationToken, () => accountSnapshot(client, a.adAccountId), () => client.uploadImageUrl(a.adAccountId, a.imageUrl), async r => ({ confirmed: typeof r.file_id === "string", mode: "native_upload_receipt" }));
   }));
 
-  // Renames keep the saved approval. The request ID derives from the entity's exact editable state and
-  // the new name, so confirm applies that same preview and any change in between yields a new request.
-  for (const [level, kind, param, path] of [["campaign", "campaigns", "campaignId", "campaign_id"], ["ad_group", "ad_groups", "adGroupId", "ad_group_id"], ["ad", "ads", "adId", "ad_id"]] as const) {
-    const tool = `openai_ads_rename_${level}`, op = OPENAI_ADS_OPERATIONS.find(o => o.name === `openai_ads_update_${level}`)!;
-    const prefix = { campaign: "cmpn", ad_group: "adgrp", ad: "ad" }[level];
-    const renameShape = {
+  registerOpenAIAudienceWrites(c, ctx, handle);
+
+  // Renames, status changes and budgets keep the saved approval. The request ID derives from the entity's
+  // exact editable state and the arguments, so confirm applies that same preview and any change in between
+  // yields a new request.
+  const simple = (tool: string, opName: string | ((a: Record<string, any>) => string), level: "campaign" | "ad_group" | "ad", extra: Record<string, z.ZodTypeAny>, description: string,
+    plan: (a: Record<string, any>, current: Record<string, any>) => { body?: Record<string, unknown>; unchanged?: string; change: Record<string, unknown> }) => {
+    const [kind, param, path, prefix] = ({ campaign: ["campaigns", "campaignId", "campaign_id", "cmpn"], ad_group: ["ad_groups", "adGroupId", "ad_group_id", "adgrp"], ad: ["ads", "adId", "ad_id", "ad"] } as const)[level];
+    const opOf = (a: Record<string, any>) => OPENAI_ADS_OPERATIONS.find(o => o.name === (typeof opName === "string" ? opName : opName(a)))!;
+    const shape = {
       adAccountId: account,
       [param]: z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9_-]{1,128}$`)).describe(`Native ${level.replace("_", " ")} ID (${prefix}_) in the configured account.`),
-      name: z.string().trim().min(3).max(1000).describe("New name, 3 to 1,000 characters. The name is the only thing the call changes."),
-      confirm: z.boolean().prefault(false).describe("false returns a preview and changes nothing. true applies the rename after the person approved it."),
+      ...extra,
+      confirm: z.boolean().prefault(false).describe("false returns a preview and changes nothing. true applies this change after the person approved it."),
     };
-    c.tool(tool, `Rename one ChatGPT Ads ${level.replace("_", " ")}. The name is the only field that changes. Previews by default; confirm:true applies it once the person approves. Nothing is retried automatically.`, renameShape, handle(async raw => {
-      const a = z.object(renameShape).strict().parse(raw) as Record<string, any>;
-      const native = { [path]: a[param], body: { name: a.name } };
-      client.validateMutation(a.adAccountId, op, native);
+    c.tool(tool, description, shape, handle(async raw => {
+      const a = z.object(shape).strict().parse(raw) as Record<string, any>;
       const current = adsEditableSnapshot(await client.entity(a.adAccountId, kind, a[param]));
-      // Already so named, typically after an applied rename: nothing to save or send.
-      if (current.name === a.name) return { applied: false, unchanged: true, action: tool, change: { target: a[param], newName: a.name }, message: "The entity already has this name. Nothing was sent." };
-      const h = await adsHash({ account: a.adAccountId, tool, current, name: a.name });
+      const p = plan(a, current), op = opOf(a);
+      if (p.unchanged) return { applied: false, unchanged: true, action: tool, change: { target: a[param], ...p.change }, message: `${p.unchanged} Nothing was sent.` };
+      const native = { [path]: a[param], ...(p.body ? { body: p.body } : {}) };
+      client.validateMutation(a.adAccountId, op, native);
+      const h = await adsHash({ account: a.adAccountId, tool, current, ...a, confirm: undefined });
       const requestId = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${(8 | parseInt(h[16], 16) & 3).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
-      const run = (confirm: boolean, token?: string) => mutations.run(a.adAccountId, op.name, requestId, native, confirm, token, () => capture(client, a.adAccountId, op, native), () => client.native(a.adAccountId, op.name, native, requestId), r => verification(client, a.adAccountId, op, native, r));
+      const run = (confirm: boolean, token?: string) => mutations.run(a.adAccountId, op.name, requestId, native, confirm, token, () => capture(client, a.adAccountId, op, native), () => client.native(a.adAccountId, op.name, native, requestId), r => verification(client, a.adAccountId, op, native, r, ctx.inventoryRetryMs), { activationMaySpend: maySpend(op, native) });
       const saved = await run(false) as Record<string, any>;
-      return a.confirm ? { ...await run(true, saved.confirmationToken), action: tool } : { ...saved, action: tool };
+      const summary = { target: a[param], ...p.change };
+      return a.confirm ? { ...await run(true, saved.confirmationToken), action: tool, summary } : { ...saved, action: tool, summary };
     }));
+  };
+  for (const level of ["campaign", "ad_group", "ad"] as const) {
+    const label = level.replace("_", " ");
+    simple(`openai_ads_rename_${level}`, `openai_ads_update_${level}`, level,
+      { name: z.string().trim().min(3).max(1000).describe("New name, 3 to 1,000 characters. The name is the only thing the call changes.") },
+      `Rename one ChatGPT Ads ${label}. The name is the only field that changes. Previews by default; confirm:true applies it once the person approves. Nothing is retried automatically.`,
+      (a, current) => ({ body: { name: a.name }, change: { currentName: current.name ?? null, newName: a.name }, ...(current.name === a.name ? { unchanged: "The entity already has this name." } : {}) }));
+    simple(`openai_ads_update_${level}_status`, a => `openai_ads_${a.status === "active" ? "activate" : "pause"}_${level}`, level,
+      { status: z.enum(["paused", "active"]).describe("paused stops delivery; active can start delivery and spend, and needs OPENAI_ADS_ENABLE_ACTIVATION=true. Only the status changes.") },
+      `Pause or reactivate one ChatGPT Ads ${label}. Previews by default and shows the current status; confirm:true applies it once the person approves. Reactivation needs OPENAI_ADS_ENABLE_ACTIVATION=true. Nothing is retried automatically.`,
+      (a, current) => ({ change: { currentStatus: current.status ?? null, newStatus: a.status }, ...(current.status === a.status ? { unchanged: `The ${label} is already ${a.status}.` } : {}) }));
   }
+  simple("openai_ads_update_campaign_budget", "openai_ads_update_campaign", "campaign", {
+    dailyBudget: z.number().positive().max(10_000_000).optional().describe("New daily budget in major units of the account currency, for a campaign with a daily budget."),
+    lifetimeBudget: z.number().positive().max(100_000_000).optional().describe("New lifetime budget in major units of the account currency, for a campaign with a lifetime budget."),
+  }, "Change the daily or lifetime budget of one ChatGPT Ads campaign, in major units of the account currency. The budget is the only thing that changes. Previews by default and shows the current budget; confirm:true applies it once the person approves. Nothing is retried automatically.",
+  (a, current) => {
+    const budget = (current.budget ?? {}) as Record<string, unknown>;
+    if ((a.dailyBudget == null) === (a.lifetimeBudget == null)) throw new OpenAIAdsError(400, "BUDGET_REQUIRED", "Give exactly one of dailyBudget or lifetimeBudget.");
+    const field = a.dailyBudget != null ? "daily_spend_limit_micros" : "lifetime_spend_limit_micros", other = field === "daily_spend_limit_micros" ? "lifetime_spend_limit_micros" : "daily_spend_limit_micros";
+    if (budget[field] == null && budget[other] != null) throw new OpenAIAdsError(400, "BUDGET_KIND_MISMATCH", `This campaign has a ${other.startsWith("daily") ? "daily" : "lifetime"} budget: set ${other.startsWith("daily") ? "dailyBudget" : "lifetimeBudget"} instead. Nothing was changed.`);
+    const micros = Math.round((a.dailyBudget ?? a.lifetimeBudget) * 1_000_000), before = typeof budget[field] === "number" ? (budget[field] as number) / 1_000_000 : null;
+    return { body: { budget: { [field]: micros } }, change: { budgetKind: field.startsWith("daily") ? "daily" : "lifetime", currentBudget: before, newBudget: micros / 1_000_000 }, ...(budget[field] === micros ? { unchanged: "The campaign already has this budget." } : {}) };
+  });
 }

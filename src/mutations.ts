@@ -44,6 +44,8 @@ export class MemoryMutationStore {
     const row = this.rows.get(id);
     if (!row || row.state !== "APPLYING") throw new OpenAIAdsError(503, "RECEIPT_NOT_SAVED", "The mutation receipt could not be recorded. Inspect the provider before any replacement.");
     row.state = state; row.result = result;
+    // A throttled write was not applied: the same approved preview stays usable for another 30 minutes.
+    if (state === "PREVIEW") row.expiresAt = new Date(this.now() + PREVIEW_TTL_MS).toISOString();
   }
   /** Drops expired previews first, then the oldest settled receipts. Uncertain receipts are kept. */
   private evict(): void {
@@ -104,7 +106,7 @@ export class OpenAIAdsMutations {
     } catch (error) {
       const e = error instanceof OpenAIAdsError ? error : new OpenAIAdsError(502, "SUBMISSION_UNCERTAIN", "The provider may have accepted the write. Inspect native state; do not repeat it.");
       const rejected = !submitted || e.status >= 400 && e.status < 500;
-      const state = rejected ? "REJECTED" : "UNKNOWN";
+      const state = e.status === 429 ? "PREVIEW" : rejected ? "REJECTED" : "UNKNOWN";
       try { this.runtime.store.finish(r.id, state, { code: e.code, submitted }); } catch { /* An APPLYING receipt stays non-replayable. */ }
       if (rejected) throw e;
       return { applied: false, action: tool, mutationId: r.id, requestId, state: "UNKNOWN", reconciliationRequired: true, nextAction: "The write may have succeeded. Read native state and this receipt; do not resubmit or create a replacement automatically." };

@@ -4,7 +4,7 @@
  * OpenAPI document (https://developers.openai.com/ads/openapi.json). It reads a
  * file and writes src/openai-ads-contracts.json. It never uses the network or a key.
  *
- *   node scripts/generate-contracts.mjs path/to/openapi.json 2026-10-14
+ *   node scripts/generate-contracts.mjs path/to/openapi.json 2026-12-09
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -19,8 +19,9 @@ for (const [plural, singular, param] of [["campaigns", "campaign", "campaign_id"
   for (const verb of ["pause", "activate", "archive"]) names.set(`post /${plural}/{${param}}/${verb}`, `${verb}_${singular}`);
 }
 names.set("post /ads/{ad_id}/preview", "create_ad_preview");
-// Key provisioning, partner ownership, audience membership uploads and financial or
-// account administration deliberately stay outside this server.
+// Key provisioning, partner ownership, raw customer membership endpoints and financial or
+// account administration deliberately stay outside this server. Custom audiences are created
+// and filled by dedicated tools that hash identifiers first (src/audiences.ts).
 for (const [key, name] of Object.entries({
   "get /geo_lookup/search": "search_locations", "get /audit_logs": "get_audit_logs", "get /ad_account/spend_limit_windows": "get_spend_limits",
   "get /ads/{ad_id}/landing_page_crawl": "get_landing_page_crawl", "get /conversions/event_settings": "get_conversion_settings",
@@ -47,10 +48,14 @@ for (const [key, name] of names) {
   if (!op) throw new Error(`The OpenAPI document no longer has ${key}.`);
   const body = op.requestBody?.content?.["application/json"]?.schema ?? null;
   const parameters = (op.parameters ?? []).filter(p => p.in === "path" || p.in === "query");
-  refs(body); refs(parameters);
-  operations.push({ name: `openai_ads_${name}`, method: method.toUpperCase(), path, write: !/^(get_|search_)/.test(name), parameters, body, idempotentCreate: (op.parameters ?? []).some(p => p.name === "Idempotency-Key") });
+  const core = /^(create|update|pause|activate|archive)_(campaign|ad_group|ad)$/.test(name) && /^\/(campaigns|ad_groups|ads)(\/|$)/.test(path);
+  const lifecycle = core && /^(pause|activate|archive)_/.test(name);
+  refs(parameters); refs(lifecycle ? null : body);
+  operations.push({ name: `openai_ads_${name}`, method: method.toUpperCase(), path, write: !/^(get_|search_)/.test(name), parameters, body: lifecycle ? null : body, idempotentCreate: core && name.startsWith("create_") && (op.parameters ?? []).some(p => p.name === "Idempotency-Key") });
 }
 for (const name of ["UploadImageBody", "UploadImageResource"]) { used.add(name); refs(spec.components.schemas[name]); }
+// Audience creation, member additions and their list upload: contracts pinned for the dedicated tools.
+for (const name of ["CreateCustomAudienceBody", "CustomAudienceItemBody", "CustomAudienceMembershipMutationBody", "CustomAudienceMembershipOperationBody", "UploadBlobBody", "UploadBlobResource"]) { used.add(name); refs(spec.components.schemas[name]); }
 const out = { source: "https://developers.openai.com/ads/openapi.json", sha256: createHash("sha256").update(raw).digest("hex"), retrievedAt, operations, definitions: Object.fromEntries([...used].sort().map(k => [k, spec.components.schemas[k]])) };
 writeFileSync(new URL("../src/openai-ads-contracts.json", import.meta.url), JSON.stringify(out, null, 1) + "\n");
 console.log(JSON.stringify({ operations: operations.length, definitions: used.size, sha256: out.sha256 }));

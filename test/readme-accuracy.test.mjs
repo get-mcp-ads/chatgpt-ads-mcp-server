@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
-const READS = 30, WRITES = 28, RESOURCES = 1;
+const READS = 30, WRITES = 34, RESOURCES = 1;
 
 async function introspect() {
   const transport = new StdioClientTransport({

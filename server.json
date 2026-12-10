@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.getmcpads/chatgpt-ads",
   "title": "ChatGPT Ads",
-  "description": "ChatGPT Ads MCP server: 30 read tools, 28 opt-in preview-first writes.",
+  "description": "ChatGPT Ads MCP server: 30 read tools, 34 opt-in preview-first writes.",
   "version": "1.0.2",
   "websiteUrl": "https://www.getmcpads.com/tools/chatgpt-ads",
   "repository": {

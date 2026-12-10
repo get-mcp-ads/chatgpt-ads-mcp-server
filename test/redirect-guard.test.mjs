@@ -40,8 +40,9 @@ test("the only host this server can reach is the Advertiser API", () => {
     const text = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     for (const match of text.matchAll(/https:\/\/([a-z0-9.-]+)/gi)) {
       const host = match[1].replace(/\.$/, "");
-      // Documentation links and server metadata are not call targets.
-      if (["developers.openai.com", "www.getmcpads.com", "mcp.getmcpads.com", "github.com"].includes(host)) continue;
+      // Documentation links and server metadata are not call targets. example.com is the reserved
+      // documentation domain (RFC 2606) used by an example in the pinned OpenAPI contracts.
+      if (["developers.openai.com", "www.getmcpads.com", "mcp.getmcpads.com", "github.com", "example.com"].includes(host)) continue;
       hosts.add(host);
     }
   }

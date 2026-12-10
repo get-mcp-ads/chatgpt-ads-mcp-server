@@ -1,7 +1,7 @@
 {
  "source": "https://developers.openai.com/ads/openapi.json",
- "sha256": "266e7e19e7bb9f830a7b32916205ab8ca6b309422ca72c21f6b7dced42c9514a",
- "retrievedAt": "2026-10-14",
+ "sha256": "dbaa301ba34a25ba894bae1c53966c417162e88647fdbf7460fc836c6f2fd364",
+ "retrievedAt": "2026-12-09",
  "operations": [
   {
    "name": "openai_ads_create_campaign",
@@ -319,23 +319,28 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 100
-     }
+     },
+     "description": "Maximum logs per page; default 50, maximum 100."
     },
     {
      "name": "after",
      "in": "query",
      "required": false,
      "schema": {
-      "type": "string"
-     }
+      "type": "string",
+      "description": "Audit-log ID from last_id to continue forward in the current order. Keep filters and order unchanged; do not also send before."
+     },
+     "description": "Audit-log ID from last_id to continue forward in the current order. Keep filters and order unchanged; do not also send before."
     },
     {
      "name": "before",
      "in": "query",
      "required": false,
      "schema": {
-      "type": "string"
-     }
+      "type": "string",
+      "description": "Audit-log ID from first_id to page backward in the current order. Do not also send after."
+     },
+     "description": "Audit-log ID from first_id to page backward in the current order. Do not also send after."
     },
     {
      "name": "order",
@@ -343,7 +348,8 @@
      "required": false,
      "schema": {
       "$ref": "#/components/schemas/ListOrderParam"
-     }
+     },
+     "description": "Creation-time ordering; default desc. has_more describes continuation in the requested paging direction."
     },
     {
      "name": "campaign_id",
@@ -533,6 +539,28 @@
    "write": false,
    "parameters": [
     {
+     "name": "test_events",
+     "in": "query",
+     "description": "Exclude test events by default, return only test events, or include both. Reporting is unchanged.",
+     "required": false,
+     "schema": {
+      "$ref": "#/components/schemas/TestEventsMode"
+     }
+    },
+    {
+     "name": "test_session_id",
+     "in": "query",
+     "description": "Exact test-session ID. Requires test_events=only.",
+     "required": false,
+     "schema": {
+      "description": "Exact test-session ID. Requires test_events=only.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9_-]{1,128}$"
+     }
+    },
+    {
      "name": "pid",
      "in": "query",
      "description": "Pixel ID to query within the acting ad account.",
@@ -598,6 +626,15 @@
    "write": false,
    "parameters": [
     {
+     "name": "inventory_type",
+     "in": "query",
+     "description": "Inventory to list. Hotel inventory requires Hotel feed API access.",
+     "required": false,
+     "schema": {
+      "$ref": "#/components/schemas/ShoppingFeedInventoryTypeParam"
+     }
+    },
+    {
      "name": "include",
      "in": "query",
      "required": false,
@@ -655,6 +692,25 @@
    "path": "/feeds/uploads",
    "write": false,
    "parameters": [
+    {
+     "name": "inventory_type",
+     "in": "query",
+     "description": "Inventory to list. Hotel inventory requires Hotel feed API access.",
+     "required": false,
+     "schema": {
+      "$ref": "#/components/schemas/ShoppingFeedInventoryTypeParam"
+     }
+    },
+    {
+     "name": "feed_id",
+     "in": "query",
+     "required": false,
+     "schema": {
+      "type": "string",
+      "minLength": 1,
+      "x-openai-client-enforce-constraints": true
+     }
+    },
     {
      "name": "paginate",
      "in": "query",
@@ -1029,17 +1085,23 @@
   "BiddingConfigParams": {
    "properties": {
     "billing_event_type": {
-     "$ref": "#/components/schemas/BillingEventTypeParam"
+     "$ref": "#/components/schemas/BillingEventTypeParam",
+     "description": "Match the campaign billing event: impression for impression campaigns and click for click campaigns. Conversion campaigns support click billing or, for accounts enabled for oCPM, impression billing. Qualified-lead and Conversations campaigns require impression billing and eligibility for those campaign modes."
     },
     "strategy": {
      "$ref": "#/components/schemas/BiddingStrategyTypeParam",
-     "description": "Bidding strategy. When omitted, max_bid_micros selects fixed bidding if present or the campaign-compatible AutoBid strategy if omitted."
+     "description": "To use the default AutoBid strategy for clicks or conversions, omit both `strategy` and `max_bid_micros`. When creating an ad group or changing its strategy, you can send `max_bid_micros` and either omit `strategy` or set it to `fixed_bid`. On enrolled accounts, this selects `target_cpa` for eligible conversion ad groups and `target_cpc` for eligible click ad groups in any supported account currency. Otherwise, including for Reach campaigns, it selects `fixed_bid`. To update a fixed bid amount, send `max_bid_micros` with the existing `billing_event_type` and omit `strategy`. To update a target bid amount, send the existing `billing_event_type`, explicitly set `strategy` to the existing `target_cpa` or `target_cpc`, and send `target_micros`; omit `max_bid_micros`."
+    },
+    "target_micros": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Target average cost per outcome in account-currency micros. Requires `strategy` to be set to `target_cpa` or `target_cpc`."
     },
     "max_bid_micros": {
      "type": "integer",
      "maximum": 30400000000000,
      "minimum": 1,
-     "description": "Maximum advertiser bid in micros. When strategy is omitted, omit this field to select AutoBid."
+     "description": "Bid amount in account-currency micros per event. For example, USD 60 CPM is 60000 micros per impression. When a legacy bid selects target bidding, this amount sets the target average cost per outcome; strategy selection can depend on account eligibility. When `strategy` is explicitly `target_cpa` or `target_cpc`, omit `max_bid_micros` and provide `target_micros` instead."
     },
     "custom_audience_bid_multipliers": {
      "items": {
@@ -1059,7 +1121,9 @@
    "enum": [
     "fixed_bid",
     "maximize_clicks",
-    "maximize_conversions"
+    "maximize_conversions",
+    "target_cpc",
+    "target_cpa"
    ],
    "x-openai-class-name": "sofa.api.params.ad_groups.BiddingStrategyTypeParam"
   },
@@ -1075,11 +1139,13 @@
    "properties": {
     "lifetime_spend_limit_micros": {
      "type": "integer",
-     "minimum": 1000000
+     "minimum": 1000000,
+     "description": "Lifetime campaign budget in account-currency micros (millionths of the main currency unit). Choose either a lifetime or daily limit."
     },
     "daily_spend_limit_micros": {
      "type": "integer",
-     "minimum": 1000000
+     "minimum": 1000000,
+     "description": "Daily campaign budget in account-currency micros. Choose either a daily or lifetime limit; account-specific minimums can also apply."
     }
    },
    "type": "object",
@@ -1107,7 +1173,8 @@
    "type": "string",
    "enum": [
     "product_feed",
-    "business_agent"
+    "business_agent",
+    "qualified_leads"
    ],
    "x-openai-class-name": "sofa.api.params.campaigns.CampaignModeParam"
   },
@@ -1165,13 +1232,15 @@
   "CreateAdBody": {
    "properties": {
     "ad_group_id": {
-     "type": "string"
+     "type": "string",
+     "description": "Parent ad group in the authenticated ad account."
     },
     "name": {
      "type": "string",
      "maxLength": 1000,
      "minLength": 3,
-     "pattern": "^.*\\S.*$"
+     "pattern": "^.*\\S.*$",
+     "description": "Organizational name; not displayed in the ad."
     },
     "creative": {
      "$ref": "#/components/schemas/CreateAdCreativeParams"
@@ -1194,6 +1263,15 @@
   },
   "CreateAdCreativeParams": {
    "properties": {
+    "file_ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "maxItems": 6,
+     "minItems": 4,
+     "description": "Ordered list of 4–6 distinct square images uploaded to this account for an enabled multi-image chat_card. Cannot be combined with file_id, image_crop, price or business_agent_id. On update, omit to preserve images or provide the complete replacement list."
+    },
     "type": {
      "$ref": "#/components/schemas/AdCreativeTypeParam"
     },
@@ -1201,11 +1279,13 @@
      "type": "string",
      "maxLength": 50,
      "minLength": 3,
-     "pattern": "^.*\\S.*$"
+     "pattern": "^.*\\S.*$",
+     "description": "Text displayed as the ad headline."
     },
     "body": {
      "type": "string",
-     "maxLength": 100
+     "maxLength": 100,
+     "description": "Text displayed as the ad body."
     },
     "price": {
      "type": "string",
@@ -1233,8 +1313,12 @@
   },
   "CreateAdGroupBody": {
    "properties": {
+    "enable_dynamic_creative": {
+     "type": "boolean"
+    },
     "campaign_id": {
-     "type": "string"
+     "type": "string",
+     "description": "Parent campaign ID in the authenticated ad account."
     },
     "name": {
      "type": "string",
@@ -1250,7 +1334,8 @@
       "type": "string"
      },
      "type": "array",
-     "maxItems": 2000
+     "maxItems": 2000,
+     "description": "Descriptions or keywords for situations where the product or service would be useful. These help guide when ads appear."
     },
     "status": {
      "$ref": "#/components/schemas/ActivePausedStatusParam"
@@ -1261,7 +1346,8 @@
     "product_set": {
      "anyOf": [
       {
-       "$ref": "#/components/schemas/ProductSetParams"
+       "$ref": "#/components/schemas/ProductSetParams",
+       "description": "Product filters; omit to inherit the campaign feed without additional filters. If supplied, product_feed_id must match the campaign feed."
       },
       {
        "type": "null"
@@ -1287,7 +1373,8 @@
      "type": "string",
      "maxLength": 1000,
      "minLength": 3,
-     "pattern": "^.*\\S.*$"
+     "pattern": "^.*\\S.*$",
+     "description": "Campaign name for organizing ads; must contain a non-whitespace character."
     },
     "description": {
      "type": "string"
@@ -1295,12 +1382,14 @@
     "start_time": {
      "type": "integer",
      "maximum": 4102444800,
-     "minimum": 946684800
+     "minimum": 946684800,
+     "description": "Earliest delivery time as Unix seconds. Omit for no delayed start; delivery still requires active objects and eligibility."
     },
     "end_time": {
      "type": "integer",
      "maximum": 4102444800,
-     "minimum": 946684800
+     "minimum": 946684800,
+     "description": "Campaign end time as Unix seconds."
     },
     "status": {
      "$ref": "#/components/schemas/ActivePausedStatusParam"
@@ -1312,7 +1401,8 @@
      "$ref": "#/components/schemas/CampaignBiddingTypeParam"
     },
     "objective": {
-     "$ref": "#/components/schemas/CampaignObjectiveParam"
+     "$ref": "#/components/schemas/CampaignObjectiveParam",
+     "description": "For conversion campaigns, select `conversions` and specify the goal in `conversion_event_setting_ids`. Set the bid for each ad group in its `bidding_config`."
     },
     "billing_event_type": {
      "$ref": "#/components/schemas/CampaignBillingEventTypeParam"
@@ -1321,7 +1411,8 @@
      "$ref": "#/components/schemas/CampaignModeParam"
     },
     "product_feed_id": {
-     "type": "string"
+     "type": "string",
+     "description": "Feed owned by this account for a product-feed campaign. See https://developers.openai.com/ads/product-feeds."
     },
     "business_agent_id": {
      "type": "string"
@@ -1329,7 +1420,8 @@
     "targeting": {
      "anyOf": [
       {
-       "$ref": "#/components/schemas/TargetingParams"
+       "$ref": "#/components/schemas/TargetingParams",
+       "description": "Location, platform and audience targeting. Verify the saved targeting before activation. See https://developers.openai.com/ads/campaign-targeting."
       },
       {
        "type": "null"
@@ -1339,11 +1431,15 @@
     "landing_page_configuration": {
      "$ref": "#/components/schemas/LandingPageConfigurationParams"
     },
+    "enable_dynamic_creative": {
+     "type": "boolean"
+    },
     "conversion_event_setting_ids": {
      "items": {
       "type": "string"
      },
-     "type": "array"
+     "type": "array",
+     "description": "For conversion optimization, exactly one active standard event setting from this account. Custom event settings cannot be campaign conversion goals."
     }
    },
    "type": "object",
@@ -1352,31 +1448,44 @@
     "status",
     "budget"
    ],
-   "x-openai-class-name": "sofa.api.params.campaigns.CreateCampaignBody"
+   "x-openai-class-name": "sofa.api.params.campaigns.CreateCampaignBody",
+   "example": {
+    "name": "Spring launch",
+    "description": "Promote the new productivity bundle.",
+    "status": "paused",
+    "budget": {
+     "lifetime_spend_limit_micros": 25000000
+    }
+   }
   },
   "CreateConversionEventSettingBody": {
    "properties": {
     "name": {
      "type": "string",
-     "minLength": 1
+     "minLength": 1,
+     "description": "Display name for the conversion."
     },
     "event_type": {
      "type": "string",
-     "minLength": 1
+     "minLength": 1,
+     "description": "A supported standard event or custom. See https://developers.openai.com/ads/supported-events."
     },
     "custom_event_name": {
      "type": "string",
-     "minLength": 1
+     "minLength": 1,
+     "description": "Required when event_type is custom. Use the same name when sending events."
     },
     "attribution_window_days": {
-     "type": "integer"
+     "type": "integer",
+     "description": "Use 30 unless this account is enabled for custom attribution windows."
     },
     "source_ids": {
      "items": {
       "type": "string"
      },
      "type": "array",
-     "minItems": 1
+     "minItems": 1,
+     "description": "One or more conversion source IDs belonging to this account, returned as id by pixel creation. Do not substitute Pixel IDs."
     }
    },
    "type": "object",
@@ -1407,6 +1516,49 @@
    ],
    "x-openai-class-name": "sofa.api.methods.conversions.create_conversion_source.CreateConversionSourceBody"
   },
+  "CreateCustomAudienceBody": {
+   "properties": {
+    "name": {
+     "type": "string",
+     "maxLength": 1000,
+     "minLength": 3,
+     "pattern": "^.*\\S.*$"
+    },
+    "description": {
+     "type": "string"
+    },
+    "file_id": {
+     "type": "string",
+     "description": "Uploaded file ID. Omit all file fields to create an empty audience when small audiences are enabled for the account."
+    },
+    "identifier_type": {
+     "$ref": "#/components/schemas/CustomAudienceIdentifierTypeParam"
+    },
+    "identifier_resolution": {
+     "$ref": "#/components/schemas/CustomAudienceIdentifierResolutionParam"
+    },
+    "filename": {
+     "type": "string",
+     "maxLength": 255,
+     "minLength": 1
+    },
+    "mimetype": {
+     "type": "string",
+     "maxLength": 255,
+     "minLength": 1
+    },
+    "file_size": {
+     "type": "integer",
+     "maximum": 500000000,
+     "minimum": 1
+    }
+   },
+   "type": "object",
+   "required": [
+    "name"
+   ],
+   "x-openai-class-name": "sofa.api.params.custom_audiences.CreateCustomAudienceBody"
+  },
   "CreateProductFeedBody": {
    "properties": {
     "name": {
@@ -1429,12 +1581,14 @@
   "CustomAudienceBidMultiplierParams": {
    "properties": {
     "custom_audience_id": {
-     "type": "string"
+     "type": "string",
+     "description": "Audience returned by GET /custom_audiences?intended_use=bid_multiplier. Exclusion eligibility alone does not imply bid-adjustment eligibility."
     },
     "bid_multiplier_micros": {
      "type": "integer",
      "maximum": 10000000,
-     "minimum": 100000
+     "minimum": 100000,
+     "description": "Bid multiplier in millionths: 100000 is 0.1x and 10000000 is 10x."
     }
    },
    "type": "object",
@@ -1443,6 +1597,41 @@
     "bid_multiplier_micros"
    ],
    "x-openai-class-name": "sofa.api.params.ad_groups.CustomAudienceBidMultiplierParams"
+  },
+  "CustomAudienceIdentifierResolutionParam": {
+   "type": "string",
+   "enum": [
+    "auto"
+   ],
+   "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceIdentifierResolutionParam"
+  },
+  "CustomAudienceIdentifierTypeParam": {
+   "type": "string",
+   "enum": [
+    "email",
+    "phone",
+    "email_sha256",
+    "phone_number_sha256",
+    "gaid"
+   ],
+   "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceIdentifierTypeParam"
+  },
+  "CustomAudienceInlineIdentifierParams": {
+   "properties": {
+    "identifier_type": {
+     "$ref": "#/components/schemas/CustomAudienceIdentifierTypeParam"
+    },
+    "identifier": {
+     "type": "string",
+     "minLength": 1
+    }
+   },
+   "type": "object",
+   "required": [
+    "identifier_type",
+    "identifier"
+   ],
+   "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceInlineIdentifierParams"
   },
   "CustomAudienceIntendedUseParam": {
    "type": "string",
@@ -1453,12 +1642,148 @@
    ],
    "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceIntendedUseParam"
   },
+  "CustomAudienceItemBody": {
+   "properties": {
+    "id": {
+     "type": "string"
+    },
+    "created_at": {
+     "type": "integer",
+     "format": "unixtime"
+    },
+    "updated_at": {
+     "type": "integer",
+     "format": "unixtime"
+    },
+    "name": {
+     "type": "string"
+    },
+    "description": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "status": {
+     "type": "string"
+    },
+    "hash_spec_version": {
+     "type": "string"
+    },
+    "uploaded_identifier_count_range": {
+     "type": "string"
+    },
+    "matched_identifier_count_range": {
+     "type": "string"
+    },
+    "matched_user_count_range": {
+     "type": "string"
+    },
+    "invalid_identifier_count_range": {
+     "type": "string"
+    },
+    "membership_revision": {
+     "type": "integer"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "created_at",
+    "updated_at",
+    "name",
+    "description",
+    "status",
+    "hash_spec_version",
+    "uploaded_identifier_count_range",
+    "matched_identifier_count_range",
+    "matched_user_count_range",
+    "invalid_identifier_count_range"
+   ],
+   "x-openai-class-name": "sofa.api.resources.custom_audiences.CustomAudienceItemBody"
+  },
   "CustomAudienceMatchedCountGranularityParam": {
    "type": "string",
    "enum": [
     "granular"
    ],
    "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceMatchedCountGranularityParam"
+  },
+  "CustomAudienceMembershipMutationBody": {
+   "properties": {
+    "file_id": {
+     "type": "string"
+    },
+    "identifiers": {
+     "items": {
+      "$ref": "#/components/schemas/CustomAudienceInlineIdentifierParams"
+     },
+     "type": "array"
+    },
+    "identifier_type": {
+     "$ref": "#/components/schemas/CustomAudienceIdentifierTypeParam"
+    },
+    "identifier_resolution": {
+     "$ref": "#/components/schemas/CustomAudienceIdentifierResolutionParam"
+    },
+    "expected_revision": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "type": "object",
+   "required": [],
+   "x-openai-class-name": "sofa.api.params.custom_audiences.CustomAudienceMembershipMutationBody"
+  },
+  "CustomAudienceMembershipOperationBody": {
+   "properties": {
+    "operation_id": {
+     "type": "string"
+    },
+    "custom_audience_id": {
+     "type": "string"
+    },
+    "operation": {
+     "type": "string"
+    },
+    "status": {
+     "type": "string"
+    },
+    "failure_reason": {
+     "$ref": "#/components/schemas/CustomAudienceMembershipOperationFailureReasonBody",
+     "description": "Present only for failed operations with a known advertiser-actionable cause. Omitted for other failures and operations recorded without a failure reason."
+    }
+   },
+   "type": "object",
+   "required": [
+    "operation_id",
+    "custom_audience_id",
+    "operation",
+    "status"
+   ],
+   "x-openai-class-name": "sofa.api.resources.custom_audiences.CustomAudienceMembershipOperationBody"
+  },
+  "CustomAudienceMembershipOperationFailureReasonBody": {
+   "properties": {
+    "code": {
+     "type": "string",
+     "description": "Stable code for an advertiser-actionable failure."
+    },
+    "message": {
+     "type": "string",
+     "description": "Safe explanation and suggested corrective action."
+    }
+   },
+   "type": "object",
+   "required": [
+    "code",
+    "message"
+   ],
+   "x-openai-class-name": "sofa.api.resources.custom_audiences.CustomAudienceMembershipOperationFailureReasonBody"
   },
   "LandingPageConfigurationParams": {
    "properties": {
@@ -1504,6 +1829,10 @@
     },
     "is_search_eligible_respected": {
      "type": "boolean"
+    },
+    "is_full_refresh": {
+     "type": "boolean",
+     "description": "Replace the product catalog with each future full upload. Each future full upload must include every product you want to keep. Products missing from it are deleted within a day. Setting this to false stops pending cleanup but does not restore products already deleted. Omitting this field leaves the setting unchanged. Available for eligible product feeds."
     }
    },
    "type": "object",
@@ -1520,23 +1849,24 @@
      "description": "Add event details; clock, windows and goal totals are unchanged. count counts summary rows."
     },
     "event_names": {
-     "description": "Requires include=[attributed_events]. Omit for all; select configured or published account events.",
-     "type": "array",
      "items": {
       "type": "string",
-      "minLength": 1,
       "maxLength": 256,
+      "minLength": 1,
       "x-openai-client-enforce-constraints": true
      },
+     "type": "array",
+     "maxItems": 500,
      "minItems": 1,
-     "maxItems": 500
+     "description": "Requires include=[attributed_events]. Omit for all; select configured or published account events."
     },
     "attribution_time_basis": {
      "$ref": "#/components/schemas/AttributionTimeBasisParam",
      "description": "Defaults: ad_event_time; omitted/null windows independently use 30-day click/1-day view. conversion_time has limited non-goal coverage."
     },
     "aggregation_level": {
-     "type": "string"
+     "type": "string",
+     "description": "Required row entity: campaign, ad_group or ad."
     },
     "time_granularity": {
      "$ref": "#/components/schemas/ConversionTimeGranularityParam"
@@ -1548,31 +1878,36 @@
      "items": {
       "type": "string"
      },
-     "type": "array"
+     "type": "array",
+     "description": "Exactly one JSON-encoded time-range object spanning full days in the account timezone and at most 365 days. date_range.until is inclusive; unix_range.end and hour_range.until are exclusive."
     },
     "entity_ids": {
      "items": {
       "type": "string"
      },
-     "type": "array"
+     "type": "array",
+     "description": "Nonempty IDs at the selected aggregation level, required when group_by_entity is true. Omit when group_by_entity is false to report across the account."
     },
     "group_by_entity": {
-     "type": "boolean"
+     "type": "boolean",
+     "description": "Group by entity when true. When false, combined rows use the ad account ID as entity_id."
     },
     "include_zero_rows": {
-     "type": "boolean"
+     "type": "boolean",
+     "description": "Defaults to true. With attributed_events and false, retain rows with nonzero goal counts, summary sales or selected event counts. Sales-bearing rows may have empty event details."
     },
     "attribution_window_days": {
      "anyOf": [
       {
        "type": "integer",
-       "minimum": 7,
-       "maximum": 30,
        "enum": [
         7,
         14,
         30
-       ]
+       ],
+       "maximum": 30,
+       "minimum": 7,
+       "description": "Click attribution window of 7, 14 or 30 days. Omitted or null defaults to 30."
       },
       {
        "type": "null"
@@ -1583,12 +1918,13 @@
      "anyOf": [
       {
        "type": "integer",
-       "minimum": 0,
-       "maximum": 1,
        "enum": [
         0,
         1
-       ]
+       ],
+       "maximum": 1,
+       "minimum": 0,
+       "description": "View attribution window: 0 excludes views; 1 includes one day. Omitted or null defaults to 1."
       },
       {
        "type": "null"
@@ -1601,6 +1937,13 @@
     "aggregation_level",
     "time_ranges"
    ],
+   "example": {
+    "aggregation_level": "campaign",
+    "group_by_entity": false,
+    "time_ranges": [
+     "{\"type\":\"date_range\",\"since\":\"2026-09-01\",\"until\":\"2026-09-07\"}"
+    ]
+   },
    "x-openai-class-name": "sofa.api.params.insights.InsightsConversionsBody"
   },
   "ProductFeedDeltaAvailabilityBodyParam": {
@@ -1665,11 +2008,29 @@
     "title": {
      "type": "string"
     },
+    "url": {
+     "type": "string"
+    },
+    "image_url": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string",
+     "pattern": "^\\s*\\S"
+    },
     "price": {
      "$ref": "#/components/schemas/ProductFeedDeltaPriceBodyParam"
     },
     "availability": {
      "$ref": "#/components/schemas/ProductFeedDeltaAvailabilityBodyParam"
+    },
+    "sale_price_start_date": {
+     "type": "string",
+     "description": "Inclusive start of the sale in RFC 3339 format with a time zone and up to microsecond precision. Supply both sale dates for an existing discount."
+    },
+    "sale_price_end_date": {
+     "type": "string",
+     "description": "Inclusive end of the sale in RFC 3339 format with a time zone and up to microsecond precision. The end must follow the start. Omit both dates to keep the existing window."
     }
    },
    "type": "object",
@@ -1681,7 +2042,8 @@
   "ProductFeedsListIncludeParam": {
    "type": "string",
    "enum": [
-    "product_count"
+    "product_count",
+    "item_count"
    ],
    "x-openai-class-name": "sofa.api.params.product_feeds.ProductFeedsListIncludeParam"
   },
@@ -1703,16 +2065,19 @@
   "ProductSetFilterParams": {
    "properties": {
     "field": {
-     "type": "string"
+     "type": "string",
+     "description": "Feed attribute to filter. Filters are combined with AND. You can repeat a field to express a bounded range, for example price gte a lower bound and price lte an upper bound."
     },
     "operator": {
-     "$ref": "#/components/schemas/ProductSetFilterOperatorParam"
+     "$ref": "#/components/schemas/ProductSetFilterOperatorParam",
+     "description": "Use in for membership; gt, gte, lt and lte only with price or star_rating."
     },
     "values": {
      "items": {
       "type": "string"
      },
-     "type": "array"
+     "type": "array",
+     "description": "Match values. Numeric comparisons still use strings, for example [\"4.5\"]."
     }
    },
    "type": "object",
@@ -1739,10 +2104,14 @@
    "required": [
     "product_feed_id"
    ],
-   "x-openai-class-name": "sofa.api.params.ad_groups.ProductSetParams"
+   "x-openai-class-name": "sofa.api.params.ad_groups.ProductSetParams",
+   "description": "Product filters; omit to inherit the campaign feed without additional filters. If supplied, product_feed_id must match the campaign feed."
   },
   "QueryProductFeedProductsBody": {
    "properties": {
+    "target_country": {
+     "type": "string"
+    },
     "filters": {
      "items": {
       "$ref": "#/components/schemas/ProductSetFilterParams"
@@ -1762,6 +2131,14 @@
    "required": [],
    "x-openai-class-name": "sofa.api.params.product_feeds.QueryProductFeedProductsBody"
   },
+  "ShoppingFeedInventoryTypeParam": {
+   "type": "string",
+   "enum": [
+    "product",
+    "hotel"
+   ],
+   "x-openai-class-name": "sofa.api.params.product_feeds.ShoppingFeedInventoryTypeParam"
+  },
   "TargetingCustomAudiencesParams": {
    "properties": {
     "ids": {
@@ -1773,7 +2150,8 @@
    },
    "type": "object",
    "required": [],
-   "x-openai-class-name": "sofa.api.params.campaigns.TargetingCustomAudiencesParams"
+   "x-openai-class-name": "sofa.api.params.campaigns.TargetingCustomAudiencesParams",
+   "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
   },
   "TargetingGeoLocationParams": {
    "properties": {
@@ -1805,14 +2183,16 @@
      "items": {
       "type": "string"
      },
-     "type": "array"
+     "type": "array",
+     "description": "Whole-country targeting using supported country codes."
     },
     "include": {
      "items": {
       "$ref": "#/components/schemas/TargetingGeoLocationParams"
      },
      "type": "array",
-     "maxItems": 2500
+     "maxItems": 2500,
+     "description": "Included location IDs. Resolve supported IDs using the targeting guide."
     }
    },
    "type": "object",
@@ -1828,15 +2208,18 @@
      "$ref": "#/components/schemas/TargetingGeoLocationsParams"
     },
     "custom_audiences": {
-     "$ref": "#/components/schemas/TargetingCustomAudiencesParams"
+     "$ref": "#/components/schemas/TargetingCustomAudiencesParams",
+     "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
     },
     "excluded_custom_audiences": {
-     "$ref": "#/components/schemas/TargetingCustomAudiencesParams"
+     "$ref": "#/components/schemas/TargetingCustomAudiencesParams",
+     "description": "Audiences eligible for exclusion, including ready small or empty audiences. Check intended_use=exclusion. The remaining included population must still meet the minimum."
     },
     "platforms": {
      "anyOf": [
       {
-       "$ref": "#/components/schemas/TargetingPlatformsParams"
+       "$ref": "#/components/schemas/TargetingPlatformsParams",
+       "description": "On creation, omit or use null for no platform restriction. On update, omission preserves the restriction and null clears it. An empty included array is invalid."
       },
       {
        "type": "null"
@@ -1846,7 +2229,8 @@
    },
    "type": "object",
    "required": [],
-   "x-openai-class-name": "sofa.api.params.campaigns.TargetingParams"
+   "x-openai-class-name": "sofa.api.params.campaigns.TargetingParams",
+   "description": "Location, platform and audience targeting. Verify the saved targeting before activation. See https://developers.openai.com/ads/campaign-targeting."
   },
   "TargetingPlatformsParams": {
    "properties": {
@@ -1859,7 +2243,17 @@
    },
    "type": "object",
    "required": [],
-   "x-openai-class-name": "sofa.api.params.campaigns.TargetingPlatformsParams"
+   "x-openai-class-name": "sofa.api.params.campaigns.TargetingPlatformsParams",
+   "description": "On creation, omit or use null for no platform restriction. On update, omission preserves the restriction and null clears it. An empty included array is invalid."
+  },
+  "TestEventsMode": {
+   "type": "string",
+   "enum": [
+    "exclude",
+    "only",
+    "include"
+   ],
+   "x-openai-class-name": "sofa.api.params.conversion_diagnostics.TestEventsMode"
   },
   "UpdateAdBody": {
    "properties": {
@@ -1867,10 +2261,12 @@
      "type": "string",
      "maxLength": 1000,
      "minLength": 3,
-     "pattern": "^.*\\S.*$"
+     "pattern": "^.*\\S.*$",
+     "description": "Organizational name; not displayed in the ad."
     },
     "creative": {
-     "$ref": "#/components/schemas/UpdateAdCreativeParams"
+     "$ref": "#/components/schemas/UpdateAdCreativeParams",
+     "description": "Updated creative. Supply its required fields even for a small text change. Eligible single-image ads can switch to multiple images."
     },
     "status": {
      "$ref": "#/components/schemas/ActivePausedArchivedStatusParam"
@@ -1892,6 +2288,15 @@
   },
   "UpdateAdCreativeParams": {
    "properties": {
+    "file_ids": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array",
+     "maxItems": 6,
+     "minItems": 4,
+     "description": "Ordered list of 4–6 distinct square images uploaded to this account for an enabled multi-image chat_card. Cannot be combined with file_id, image_crop, price or business_agent_id. On update, omit to preserve images or provide the complete replacement list."
+    },
     "type": {
      "$ref": "#/components/schemas/AdCreativeTypeParam"
     },
@@ -1903,7 +2308,8 @@
     },
     "body": {
      "type": "string",
-     "maxLength": 100
+     "maxLength": 100,
+     "description": "Text displayed as the ad body."
     },
     "price": {
      "type": "string",
@@ -1927,10 +2333,14 @@
     "title",
     "body"
    ],
+   "description": "Updated creative. Supply its required fields even for a small text change. Eligible single-image ads can switch to multiple images.",
    "x-openai-class-name": "sofa.api.params.ads.UpdateAdCreativeParams"
   },
   "UpdateAdGroupBody": {
    "properties": {
+    "enable_dynamic_creative": {
+     "type": "boolean"
+    },
     "name": {
      "type": "string",
      "maxLength": 1000,
@@ -1952,7 +2362,8 @@
       "type": "string"
      },
      "type": "array",
-     "maxItems": 2000
+     "maxItems": 2000,
+     "description": "Replacement list of context descriptions or keywords. Omit to preserve the current hints."
     },
     "status": {
      "$ref": "#/components/schemas/ActivePausedArchivedStatusParam"
@@ -1963,7 +2374,8 @@
     "product_set": {
      "anyOf": [
       {
-       "$ref": "#/components/schemas/ProductSetParams"
+       "$ref": "#/components/schemas/ProductSetParams",
+       "description": "Send the full product-set object when changing filters. Retrieve the ad group afterward if the immediate update response omits product_set."
       },
       {
        "type": "null"
@@ -1987,6 +2399,16 @@
   },
   "UpdateCampaignBody": {
    "properties": {
+    "agent_destination_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
     "name": {
      "type": "string",
      "maxLength": 1000,
@@ -1996,7 +2418,8 @@
     "description": {
      "anyOf": [
       {
-       "type": "string"
+       "type": "string",
+       "description": "Campaign description. Omit to preserve it; null clears it."
       },
       {
        "type": "null"
@@ -2008,7 +2431,8 @@
       {
        "type": "integer",
        "maximum": 4102444800,
-       "minimum": 946684800
+       "minimum": 946684800,
+       "description": "Unix seconds. Omit to preserve the start time; null clears it."
       },
       {
        "type": "null"
@@ -2020,7 +2444,8 @@
       {
        "type": "integer",
        "maximum": 4102444800,
-       "minimum": 946684800
+       "minimum": 946684800,
+       "description": "Unix seconds. Omit to preserve the end time; null clears it."
       },
       {
        "type": "null"
@@ -2031,7 +2456,8 @@
      "$ref": "#/components/schemas/ActivePausedArchivedStatusParam"
     },
     "budget": {
-     "$ref": "#/components/schemas/BudgetParams"
+     "$ref": "#/components/schemas/BudgetParams",
+     "description": "Send the full replacement budget object, with either a daily or lifetime limit."
     },
     "targeting": {
      "anyOf": [
@@ -2053,6 +2479,9 @@
       }
      ]
     },
+    "enable_dynamic_creative": {
+     "type": "boolean"
+    },
     "conversion_event_setting_ids": {
      "items": {
       "type": "string"
@@ -2064,21 +2493,64 @@
    "required": [],
    "x-openai-class-name": "sofa.api.params.campaigns.UpdateCampaignBody"
   },
+  "UploadBlobBody": {
+   "properties": {
+    "file": {
+     "type": "string",
+     "format": "binary",
+     "description": "UTF-8 CSV or TXT audience file sent as multipart/form-data. Retain the returned file ID and the original filename, MIME type and exact byte size for the audience operation."
+    },
+    "purpose": {
+     "$ref": "#/components/schemas/UploadBlobPurposeParam",
+     "description": "The upload's intended use. This field is required unless the authenticated ad account is enrolled in the custom-audience compatibility rollout. For enrolled accounts, an omitted value defaults to `custom_audience`."
+    }
+   },
+   "type": "object",
+   "required": [
+    "file"
+   ],
+   "x-openai-class-name": "sofa.api.params.uploads.UploadBlobBody"
+  },
+  "UploadBlobPurposeParam": {
+   "type": "string",
+   "enum": [
+    "custom_audience"
+   ],
+   "x-openai-class-name": "sofa.api.params.uploads.UploadBlobPurposeParam"
+  },
+  "UploadBlobResource": {
+   "properties": {
+    "file_id": {
+     "type": "string"
+    }
+   },
+   "type": "object",
+   "required": [
+    "file_id"
+   ],
+   "x-openai-class-name": "sofa.api.resources.uploads.UploadBlobBody"
+  },
   "UploadImageBody": {
    "properties": {
     "image_url": {
-     "type": "string"
+     "type": "string",
+     "description": "URL of the image to upload. Cannot be combined with file."
     },
     "file": {
      "type": "string",
-     "format": "binary"
+     "format": "binary",
+     "description": "Image file to upload using multipart/form-data. Cannot be combined with image_url."
     },
     "purpose": {
-     "$ref": "#/components/schemas/UploadImagePurposeParam"
+     "$ref": "#/components/schemas/UploadImagePurposeParam",
+     "description": "Use account_favicon for an account icon of at least 128 x 128 pixels. The returned file ID can be assigned with POST /ad_account/brand."
     }
    },
    "type": "object",
    "required": [],
+   "example": {
+    "image_url": "https://example.com/assets/workspace-planner-card.png"
+   },
    "x-openai-class-name": "sofa.api.params.uploads.UploadImageBody"
   },
   "UploadImagePurposeParam": {
@@ -2098,6 +2570,9 @@
    "required": [
     "file_id"
    ],
+   "example": {
+    "file_id": "file_901"
+   },
    "x-openai-class-name": "sofa.api.resources.uploads.UploadImageBody"
   }
  }
