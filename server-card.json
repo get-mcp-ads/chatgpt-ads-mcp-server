@@ -1,8 +1,8 @@
 {
   "serverInfo": {
     "name": "@getmcpads/chatgpt-ads-mcp-server",
-    "title": "ChatGPT Ads MCP server: 30 read tools, 28 opt-in preview-first writes.",
-    "version": "1.0.2",
+    "title": "ChatGPT Ads MCP server: 30 read tools, 34 opt-in preview-first writes.",
+    "version": "1.1.0",
     "websiteUrl": "https://www.getmcpads.com/tools/chatgpt-ads",
     "icons": [
       {
@@ -382,7 +382,7 @@
     {
       "name": "openai_ads_get_ad_group",
       "title": "openai ads get ad group",
-      "description": "Read one ad group with its native bidding, context hints and product set.",
+      "description": "Read one ad group with its native bidding, context hints and product set. A click or conversion group still on Max Bid carries guidance.bidding: it becomes a target average cost on 1 January 2027.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -576,7 +576,7 @@
     {
       "name": "openai_ads_get_ad",
       "title": "openai ads get ad",
-      "description": "Read one ad with its creative and review status. No preview or change is requested.",
+      "description": "Read one ad with its creative and review status. A rejected or in-review ad carries guidance.review with the native reason and the fix. No preview or change is requested.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -750,7 +750,7 @@
     {
       "name": "openai_ads_get_insights",
       "title": "openai ads get insights",
-      "description": "Read performance by account, campaign, ad group or ad over inclusive account-local dates. One optional country, device or platform breakdown supports delivery metrics only; use openai_ads_get_conversion_insights for conversions by country or device. Attribution defaults to 30-day click, 1-day view and ad_event_time. CTR and CVR are fractions; money uses major units of the account currency. Pages are followed up to maxRows and truncation is explicit.",
+      "description": "Read performance by account, campaign, ad group or ad over inclusive account-local dates. Reach and frequency metrics count unique people over the whole period and are never additive. One optional country, device or platform breakdown supports delivery, reach and frequency metrics only; use openai_ads_get_conversion_insights for conversions by country or device. Attribution defaults to 30-day click, 1-day view and ad_event_time. CTR and CVR are fractions; money uses major units of the account currency. Pages are followed up to maxRows and truncation is explicit.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -788,7 +788,7 @@
               "clicks"
             ],
             "minItems": 1,
-            "maxItems": 11,
+            "maxItems": 20,
             "type": "array",
             "items": {
               "type": "string",
@@ -799,6 +799,15 @@
                 "ctr",
                 "cpc",
                 "cpm",
+                "reach",
+                "frequency",
+                "click_reach",
+                "click_frequency",
+                "total_reach",
+                "total_frequency",
+                "unique_ctr",
+                "unique_cpc",
+                "cost_per_1000_reached",
                 "conversions",
                 "cpa",
                 "post_click_cvr",
@@ -824,7 +833,7 @@
             "maximum": 10000
           },
           "breakdown": {
-            "description": "One delivery breakdown per request: country, device or platform. Supports impressions, clicks, spend, ctr, cpc and cpm. Omit for entity totals.",
+            "description": "One delivery breakdown per request: country, device or platform. Supports impressions, clicks, spend, ctr, cpc, cpm and the reach and frequency metrics. Omit for entity totals.",
             "type": "string",
             "enum": [
               "country",
@@ -1040,10 +1049,12 @@
                 "maximum": 100
               },
               "after": {
-                "type": "string"
+                "type": "string",
+                "description": "Audit-log ID from last_id to continue forward in the current order. Keep filters and order unchanged; do not also send before."
               },
               "before": {
-                "type": "string"
+                "type": "string",
+                "description": "Audit-log ID from first_id to page backward in the current order. Do not also send after."
               },
               "order": {
                 "anyOf": [
@@ -1483,6 +1494,29 @@
             "default": {},
             "type": "object",
             "properties": {
+              "test_events": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "exclude"
+                  },
+                  {
+                    "type": "string",
+                    "const": "only"
+                  },
+                  {
+                    "type": "string",
+                    "const": "include"
+                  }
+                ]
+              },
+              "test_session_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]{1,128}$",
+                "description": "Exact test-session ID. Requires test_events=only."
+              },
               "pid": {
                 "type": "string",
                 "minLength": 1,
@@ -1599,7 +1633,8 @@
                 ]
               },
               "aggregation_level": {
-                "type": "string"
+                "type": "string",
+                "description": "Required row entity: campaign, ad_group or ad."
               },
               "time_granularity": {
                 "anyOf": [
@@ -1629,19 +1664,23 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Exactly one JSON-encoded time-range object spanning full days in the account timezone and at most 365 days. date_range.until is inclusive; unix_range.end and hour_range.until are exclusive."
               },
               "entity_ids": {
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Nonempty IDs at the selected aggregation level, required when group_by_entity is true. Omit when group_by_entity is false to report across the account."
               },
               "group_by_entity": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Group by entity when true. When false, combined rows use the ad account ID as entity_id."
               },
               "include_zero_rows": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Defaults to true. With attributed_events and false, retain rows with nonzero goal counts, summary sales or selected event counts. Sales-bearing rows may have empty event details."
               },
               "attribution_window_days": {
                 "anyOf": [
@@ -1659,7 +1698,8 @@
                         "type": "number",
                         "const": 30
                       }
-                    ]
+                    ],
+                    "description": "Click attribution window of 7, 14 or 30 days. Omitted or null defaults to 30."
                   },
                   {
                     "type": "null"
@@ -1678,7 +1718,8 @@
                         "type": "number",
                         "const": 1
                       }
-                    ]
+                    ],
+                    "description": "View attribution window: 0 excludes views; 1 includes one day. Omitted or null defaults to 1."
                   },
                   {
                     "type": "null"
@@ -1764,11 +1805,31 @@
             "default": {},
             "type": "object",
             "properties": {
+              "inventory_type": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "product"
+                  },
+                  {
+                    "type": "string",
+                    "const": "hotel"
+                  }
+                ]
+              },
               "include": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "const": "product_count"
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "product_count"
+                    },
+                    {
+                      "type": "string",
+                      "const": "item_count"
+                    }
+                  ]
                 }
               },
               "limit": {
@@ -1855,6 +1916,22 @@
             "default": {},
             "type": "object",
             "properties": {
+              "inventory_type": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "product"
+                  },
+                  {
+                    "type": "string",
+                    "const": "hotel"
+                  }
+                ]
+              },
+              "feed_id": {
+                "type": "string",
+                "minLength": 1
+              },
               "paginate": {
                 "type": "boolean"
               },
@@ -2014,13 +2091,17 @@
           "body": {
             "type": "object",
             "properties": {
+              "target_country": {
+                "type": "string"
+              },
               "filters": {
                 "type": "array",
                 "items": {
                   "type": "object",
                   "properties": {
                     "field": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Feed attribute to filter. Filters are combined with AND. You can repeat a field to express a bounded range, for example price gte a lower bound and price lte an upper bound."
                     },
                     "operator": {
                       "anyOf": [
@@ -2066,7 +2147,8 @@
                       "type": "array",
                       "items": {
                         "type": "string"
-                      }
+                      },
+                      "description": "Match values. Numeric comparisons still use strings, for example [\"4.5\"]."
                     }
                   },
                   "required": [
@@ -2831,7 +2913,7 @@
           "mutationId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "The confirmationToken or mutationId returned by a write preview or receipt."
           }
         },
@@ -2907,7 +2989,8 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 1000,
-                "pattern": "^.*\\S.*$"
+                "pattern": "^.*\\S.*$",
+                "description": "Campaign name for organizing ads; must contain a non-whitespace character."
               },
               "description": {
                 "type": "string"
@@ -2915,12 +2998,14 @@
               "start_time": {
                 "type": "integer",
                 "minimum": 946684800,
-                "maximum": 4102444800
+                "maximum": 4102444800,
+                "description": "Earliest delivery time as Unix seconds. Omit for no delayed start; delivery still requires active objects and eligibility."
               },
               "end_time": {
                 "type": "integer",
                 "minimum": 946684800,
-                "maximum": 4102444800
+                "maximum": 4102444800,
+                "description": "Campaign end time as Unix seconds."
               },
               "status": {
                 "anyOf": [
@@ -2940,12 +3025,14 @@
                   "lifetime_spend_limit_micros": {
                     "type": "integer",
                     "minimum": 1000000,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Lifetime campaign budget in account-currency micros (millionths of the main currency unit). Choose either a lifetime or daily limit."
                   },
                   "daily_spend_limit_micros": {
                     "type": "integer",
                     "minimum": 1000000,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Daily campaign budget in account-currency micros. Choose either a daily or lifetime limit; account-specific minimums can also apply."
                   }
                 },
                 "additionalProperties": false
@@ -3003,11 +3090,16 @@
                   {
                     "type": "string",
                     "const": "business_agent"
+                  },
+                  {
+                    "type": "string",
+                    "const": "qualified_leads"
                   }
                 ]
               },
               "product_feed_id": {
-                "type": "string"
+                "type": "string",
+                "description": "Feed owned by this account for a product-feed campaign. See https://developers.openai.com/ads/product-feeds."
               },
               "business_agent_id": {
                 "type": "string"
@@ -3024,7 +3116,8 @@
                             "type": "array",
                             "items": {
                               "type": "string"
-                            }
+                            },
+                            "description": "Whole-country targeting using supported country codes."
                           },
                           "include": {
                             "maxItems": 2500,
@@ -3052,7 +3145,8 @@
                                 "id"
                               ],
                               "additionalProperties": false
-                            }
+                            },
+                            "description": "Included location IDs. Resolve supported IDs using the targeting guide."
                           }
                         },
                         "additionalProperties": false
@@ -3064,7 +3158,8 @@
                             "type": "array",
                             "items": {
                               "type": "string"
-                            }
+                            },
+                            "description": "Whole-country targeting using supported country codes."
                           },
                           "include": {
                             "maxItems": 2500,
@@ -3092,7 +3187,8 @@
                                 "id"
                               ],
                               "additionalProperties": false
-                            }
+                            },
+                            "description": "Included location IDs. Resolve supported IDs using the targeting guide."
                           }
                         },
                         "additionalProperties": false
@@ -3107,7 +3203,8 @@
                             }
                           }
                         },
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
                       },
                       "excluded_custom_audiences": {
                         "type": "object",
@@ -3119,7 +3216,8 @@
                             }
                           }
                         },
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
                       },
                       "platforms": {
                         "anyOf": [
@@ -3158,7 +3256,8 @@
                                 }
                               }
                             },
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "description": "On creation, omit or use null for no platform restriction. On update, omission preserves the restriction and null clears it. An empty included array is invalid."
                           },
                           {
                             "type": "null"
@@ -3166,7 +3265,8 @@
                         ]
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Location, platform and audience targeting. Verify the saved targeting before activation. See https://developers.openai.com/ads/campaign-targeting."
                   },
                   {
                     "type": "null"
@@ -3183,11 +3283,15 @@
                 },
                 "additionalProperties": false
               },
+              "enable_dynamic_creative": {
+                "type": "boolean"
+              },
               "conversion_event_setting_ids": {
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "For conversion optimization, exactly one active standard event setting from this account. Custom event settings cannot be campaign conversion goals."
               }
             },
             "required": [
@@ -3201,7 +3305,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -3213,7 +3317,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -3289,6 +3393,12 @@
           "body": {
             "type": "object",
             "properties": {
+              "agent_destination_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "name": {
                 "type": "string",
                 "minLength": 3,
@@ -3296,9 +3406,14 @@
                 "pattern": "^.*\\S.*$"
               },
               "description": {
-                "type": [
-                  "string",
-                  "null"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Campaign description. Omit to preserve it; null clears it."
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "start_time": {
@@ -3306,7 +3421,8 @@
                   {
                     "type": "integer",
                     "minimum": 946684800,
-                    "maximum": 4102444800
+                    "maximum": 4102444800,
+                    "description": "Unix seconds. Omit to preserve the start time; null clears it."
                   },
                   {
                     "type": "null"
@@ -3318,7 +3434,8 @@
                   {
                     "type": "integer",
                     "minimum": 946684800,
-                    "maximum": 4102444800
+                    "maximum": 4102444800,
+                    "description": "Unix seconds. Omit to preserve the end time; null clears it."
                   },
                   {
                     "type": "null"
@@ -3347,12 +3464,14 @@
                   "lifetime_spend_limit_micros": {
                     "type": "integer",
                     "minimum": 1000000,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Lifetime campaign budget in account-currency micros (millionths of the main currency unit). Choose either a lifetime or daily limit."
                   },
                   "daily_spend_limit_micros": {
                     "type": "integer",
                     "minimum": 1000000,
-                    "maximum": 9007199254740991
+                    "maximum": 9007199254740991,
+                    "description": "Daily campaign budget in account-currency micros. Choose either a daily or lifetime limit; account-specific minimums can also apply."
                   }
                 },
                 "additionalProperties": false
@@ -3369,7 +3488,8 @@
                             "type": "array",
                             "items": {
                               "type": "string"
-                            }
+                            },
+                            "description": "Whole-country targeting using supported country codes."
                           },
                           "include": {
                             "maxItems": 2500,
@@ -3397,7 +3517,8 @@
                                 "id"
                               ],
                               "additionalProperties": false
-                            }
+                            },
+                            "description": "Included location IDs. Resolve supported IDs using the targeting guide."
                           }
                         },
                         "additionalProperties": false
@@ -3409,7 +3530,8 @@
                             "type": "array",
                             "items": {
                               "type": "string"
-                            }
+                            },
+                            "description": "Whole-country targeting using supported country codes."
                           },
                           "include": {
                             "maxItems": 2500,
@@ -3437,7 +3559,8 @@
                                 "id"
                               ],
                               "additionalProperties": false
-                            }
+                            },
+                            "description": "Included location IDs. Resolve supported IDs using the targeting guide."
                           }
                         },
                         "additionalProperties": false
@@ -3452,7 +3575,8 @@
                             }
                           }
                         },
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
                       },
                       "excluded_custom_audiences": {
                         "type": "object",
@@ -3464,7 +3588,8 @@
                             }
                           }
                         },
-                        "additionalProperties": false
+                        "additionalProperties": false,
+                        "description": "Audiences eligible for inclusion. Check GET /custom_audiences?intended_use=inclusion; ready status alone does not establish minimum-size eligibility."
                       },
                       "platforms": {
                         "anyOf": [
@@ -3503,7 +3628,8 @@
                                 }
                               }
                             },
-                            "additionalProperties": false
+                            "additionalProperties": false,
+                            "description": "On creation, omit or use null for no platform restriction. On update, omission preserves the restriction and null clears it. An empty included array is invalid."
                           },
                           {
                             "type": "null"
@@ -3511,7 +3637,8 @@
                         ]
                       }
                     },
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Location, platform and audience targeting. Verify the saved targeting before activation. See https://developers.openai.com/ads/campaign-targeting."
                   },
                   {
                     "type": "null"
@@ -3535,6 +3662,9 @@
                   }
                 ]
               },
+              "enable_dynamic_creative": {
+                "type": "boolean"
+              },
               "conversion_event_setting_ids": {
                 "type": "array",
                 "items": {
@@ -3548,7 +3678,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -3560,7 +3690,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -3637,7 +3767,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -3649,7 +3779,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -3725,7 +3855,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -3737,7 +3867,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -3813,7 +3943,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -3825,7 +3955,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -3897,8 +4027,12 @@
           "body": {
             "type": "object",
             "properties": {
+              "enable_dynamic_creative": {
+                "type": "boolean"
+              },
               "campaign_id": {
-                "type": "string"
+                "type": "string",
+                "description": "Parent campaign ID in the authenticated ad account."
               },
               "name": {
                 "type": "string",
@@ -3914,7 +4048,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Descriptions or keywords for situations where the product or service would be useful. These help guide when ads appear."
               },
               "status": {
                 "anyOf": [
@@ -3956,14 +4091,28 @@
                       {
                         "type": "string",
                         "const": "maximize_conversions"
+                      },
+                      {
+                        "type": "string",
+                        "const": "target_cpc"
+                      },
+                      {
+                        "type": "string",
+                        "const": "target_cpa"
                       }
                     ]
+                  },
+                  "target_micros": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "Target average cost per outcome in account-currency micros. Requires `strategy` to be set to `target_cpa` or `target_cpc`."
                   },
                   "max_bid_micros": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 30400000000000,
-                    "description": "Maximum advertiser bid in micros. When strategy is omitted, omit this field to select AutoBid."
+                    "description": "Bid amount in account-currency micros per event. For example, USD 60 CPM is 60000 micros per impression. When a legacy bid selects target bidding, this amount sets the target average cost per outcome; strategy selection can depend on account eligibility. When `strategy` is explicitly `target_cpa` or `target_cpc`, omit `max_bid_micros` and provide `target_micros` instead."
                   },
                   "custom_audience_bid_multipliers": {
                     "type": "array",
@@ -3971,12 +4120,14 @@
                       "type": "object",
                       "properties": {
                         "custom_audience_id": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Audience returned by GET /custom_audiences?intended_use=bid_multiplier. Exclusion eligibility alone does not imply bid-adjustment eligibility."
                         },
                         "bid_multiplier_micros": {
                           "type": "integer",
                           "minimum": 100000,
-                          "maximum": 10000000
+                          "maximum": 10000000,
+                          "description": "Bid multiplier in millionths: 100000 is 0.1x and 10000000 is 10x."
                         }
                       },
                       "required": [
@@ -4006,7 +4157,8 @@
                           "type": "object",
                           "properties": {
                             "field": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "Feed attribute to filter. Filters are combined with AND. You can repeat a field to express a bounded range, for example price gte a lower bound and price lte an upper bound."
                             },
                             "operator": {
                               "anyOf": [
@@ -4052,7 +4204,8 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
-                              }
+                              },
+                              "description": "Match values. Numeric comparisons still use strings, for example [\"4.5\"]."
                             }
                           },
                           "required": [
@@ -4067,7 +4220,8 @@
                     "required": [
                       "product_feed_id"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Product filters; omit to inherit the campaign feed without additional filters. If supplied, product_feed_id must match the campaign feed."
                   },
                   {
                     "type": "null"
@@ -4097,7 +4251,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4109,7 +4263,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4185,6 +4339,9 @@
           "body": {
             "type": "object",
             "properties": {
+              "enable_dynamic_creative": {
+                "type": "boolean"
+              },
               "name": {
                 "type": "string",
                 "minLength": 3,
@@ -4202,7 +4359,8 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "Replacement list of context descriptions or keywords. Omit to preserve the current hints."
               },
               "status": {
                 "anyOf": [
@@ -4248,14 +4406,28 @@
                       {
                         "type": "string",
                         "const": "maximize_conversions"
+                      },
+                      {
+                        "type": "string",
+                        "const": "target_cpc"
+                      },
+                      {
+                        "type": "string",
+                        "const": "target_cpa"
                       }
                     ]
+                  },
+                  "target_micros": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "Target average cost per outcome in account-currency micros. Requires `strategy` to be set to `target_cpa` or `target_cpc`."
                   },
                   "max_bid_micros": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 30400000000000,
-                    "description": "Maximum advertiser bid in micros. When strategy is omitted, omit this field to select AutoBid."
+                    "description": "Bid amount in account-currency micros per event. For example, USD 60 CPM is 60000 micros per impression. When a legacy bid selects target bidding, this amount sets the target average cost per outcome; strategy selection can depend on account eligibility. When `strategy` is explicitly `target_cpa` or `target_cpc`, omit `max_bid_micros` and provide `target_micros` instead."
                   },
                   "custom_audience_bid_multipliers": {
                     "type": "array",
@@ -4263,12 +4435,14 @@
                       "type": "object",
                       "properties": {
                         "custom_audience_id": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "Audience returned by GET /custom_audiences?intended_use=bid_multiplier. Exclusion eligibility alone does not imply bid-adjustment eligibility."
                         },
                         "bid_multiplier_micros": {
                           "type": "integer",
                           "minimum": 100000,
-                          "maximum": 10000000
+                          "maximum": 10000000,
+                          "description": "Bid multiplier in millionths: 100000 is 0.1x and 10000000 is 10x."
                         }
                       },
                       "required": [
@@ -4298,7 +4472,8 @@
                           "type": "object",
                           "properties": {
                             "field": {
-                              "type": "string"
+                              "type": "string",
+                              "description": "Feed attribute to filter. Filters are combined with AND. You can repeat a field to express a bounded range, for example price gte a lower bound and price lte an upper bound."
                             },
                             "operator": {
                               "anyOf": [
@@ -4344,7 +4519,8 @@
                               "type": "array",
                               "items": {
                                 "type": "string"
-                              }
+                              },
+                              "description": "Match values. Numeric comparisons still use strings, for example [\"4.5\"]."
                             }
                           },
                           "required": [
@@ -4359,7 +4535,8 @@
                     "required": [
                       "product_feed_id"
                     ],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "description": "Product filters; omit to inherit the campaign feed without additional filters. If supplied, product_feed_id must match the campaign feed."
                   },
                   {
                     "type": "null"
@@ -4390,7 +4567,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4402,7 +4579,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4479,7 +4656,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4491,7 +4668,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4567,7 +4744,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4579,7 +4756,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4655,7 +4832,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4667,7 +4844,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4740,17 +4917,28 @@
             "type": "object",
             "properties": {
               "ad_group_id": {
-                "type": "string"
+                "type": "string",
+                "description": "Parent ad group in the authenticated ad account."
               },
               "name": {
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 1000,
-                "pattern": "^.*\\S.*$"
+                "pattern": "^.*\\S.*$",
+                "description": "Organizational name; not displayed in the ad."
               },
               "creative": {
                 "type": "object",
                 "properties": {
+                  "file_ids": {
+                    "minItems": 4,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Ordered list of 4–6 distinct square images uploaded to this account for an enabled multi-image chat_card. Cannot be combined with file_id, image_crop, price or business_agent_id. On update, omit to preserve images or provide the complete replacement list."
+                  },
                   "type": {
                     "anyOf": [
                       {
@@ -4767,11 +4955,13 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 50,
-                    "pattern": "^.*\\S.*$"
+                    "pattern": "^.*\\S.*$",
+                    "description": "Text displayed as the ad headline."
                   },
                   "body": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 100,
+                    "description": "Text displayed as the ad body."
                   },
                   "price": {
                     "type": "string",
@@ -4856,7 +5046,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -4868,7 +5058,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -4948,11 +5138,21 @@
                 "type": "string",
                 "minLength": 3,
                 "maxLength": 1000,
-                "pattern": "^.*\\S.*$"
+                "pattern": "^.*\\S.*$",
+                "description": "Organizational name; not displayed in the ad."
               },
               "creative": {
                 "type": "object",
                 "properties": {
+                  "file_ids": {
+                    "minItems": 4,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Ordered list of 4–6 distinct square images uploaded to this account for an enabled multi-image chat_card. Cannot be combined with file_id, image_crop, price or business_agent_id. On update, omit to preserve images or provide the complete replacement list."
+                  },
                   "type": {
                     "anyOf": [
                       {
@@ -4973,7 +5173,8 @@
                   },
                   "body": {
                     "type": "string",
-                    "maxLength": 100
+                    "maxLength": 100,
+                    "description": "Text displayed as the ad body."
                   },
                   "price": {
                     "type": "string",
@@ -5021,7 +5222,8 @@
                   "title",
                   "body"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "description": "Updated creative. Supply its required fields even for a small text change. Eligible single-image ads can switch to multiple images."
               },
               "status": {
                 "anyOf": [
@@ -5063,7 +5265,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5075,7 +5277,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5152,7 +5354,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5164,7 +5366,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5240,7 +5442,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5252,7 +5454,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5328,7 +5530,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5340,7 +5542,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5416,7 +5618,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5428,7 +5630,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5502,27 +5704,32 @@
             "properties": {
               "name": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "Display name for the conversion."
               },
               "event_type": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "A supported standard event or custom. See https://developers.openai.com/ads/supported-events."
               },
               "custom_event_name": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "description": "Required when event_type is custom. Use the same name when sending events."
               },
               "attribution_window_days": {
                 "type": "integer",
                 "minimum": -9007199254740991,
-                "maximum": 9007199254740991
+                "maximum": 9007199254740991,
+                "description": "Use 30 unless this account is enabled for custom attribution windows."
               },
               "source_ids": {
                 "minItems": 1,
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "description": "One or more conversion source IDs belonging to this account, returned as id by pixel creation. Do not substitute Pixel IDs."
               }
             },
             "required": [
@@ -5537,7 +5744,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5549,7 +5756,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5642,7 +5849,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5654,7 +5861,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5746,7 +5953,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5758,7 +5965,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5841,6 +6048,10 @@
               },
               "is_search_eligible_respected": {
                 "type": "boolean"
+              },
+              "is_full_refresh": {
+                "type": "boolean",
+                "description": "Replace the product catalog with each future full upload. Each future full upload must include every product you want to keep. Products missing from it are deleted within a day. Setting this to false stops pending cleanup but does not restore products already deleted. Omitting this field leaves the setting unchanged. Available for eligible product feeds."
               }
             },
             "additionalProperties": false,
@@ -5849,7 +6060,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -5861,7 +6072,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -5961,6 +6172,16 @@
                           "title": {
                             "type": "string"
                           },
+                          "url": {
+                            "type": "string"
+                          },
+                          "image_url": {
+                            "type": "string"
+                          },
+                          "description": {
+                            "type": "string",
+                            "pattern": "^\\s*\\S"
+                          },
                           "price": {
                             "type": "object",
                             "properties": {
@@ -5992,6 +6213,14 @@
                               }
                             },
                             "additionalProperties": false
+                          },
+                          "sale_price_start_date": {
+                            "type": "string",
+                            "description": "Inclusive start of the sale in RFC 3339 format with a time zone and up to microsecond precision. Supply both sale dates for an existing discount."
+                          },
+                          "sale_price_end_date": {
+                            "type": "string",
+                            "description": "Inclusive end of the sale in RFC 3339 format with a time zone and up to microsecond precision. The end must follow the start. Omit both dates to keep the existing window."
                           }
                         },
                         "required": [
@@ -6018,7 +6247,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -6030,7 +6259,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -6107,7 +6336,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -6119,7 +6348,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -6700,7 +6929,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -6712,7 +6941,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -6772,7 +7001,7 @@
     {
       "name": "openai_ads_upload_image",
       "title": "openai ads upload image",
-      "description": "Upload PNG, JPEG or WebP bytes to the account and return the native file_id for a chat_card. The image must be at least 640 x 640 and at most 5 MiB. Never changes the account brand icon. Previews by default: call without confirm to receive a saved preview and confirmationToken, then repeat the identical call with confirm:true and that token once the person approves. Creations are always paused. Budgets and bids use integer account-currency micros. Nothing is retried automatically. See openai_ads_get_write_schema for nested fields.",
+      "description": "Upload PNG, JPEG or WebP bytes to the account and return the native file_id for a chat_card. OpenAI checks the pixel size; at most 5 MiB. Never changes the account brand icon. Previews by default: call without confirm to receive a saved preview and confirmationToken, then repeat the identical call with confirm:true and that token once the person approves. Creations are always paused. Budgets and bids use integer account-currency micros. Nothing is retried automatically. See openai_ads_get_write_schema for nested fields.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6805,7 +7034,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -6817,7 +7046,7 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
@@ -6898,7 +7127,7 @@
           "requestId": {
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
             "description": "A UUID you choose for this exact logical change. Keep it for the preview, the confirmation and any later reconciliation. Creations send it as the native Idempotency-Key."
           },
           "confirm": {
@@ -6910,12 +7139,261 @@
             "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
             "type": "string",
             "format": "uuid",
-            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
           }
         },
         "required": [
           "adAccountId",
           "imageUrl",
+          "requestId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_create_custom_audience",
+      "title": "openai ads create custom audience",
+      "description": "Create a ChatGPT Ads custom audience, empty or with first customers. Emails and E.164 phones are normalized and SHA-256 hashed by this server; raw identifiers are never sent, kept or returned. Refused when an active audience already has the name. Not for campaigns targeting the EEA or Switzerland. Previews by default; confirm:true applies the saved preview once the person approves. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 1000,
+            "description": "Audience name, at least 3 characters, unique among the account's active audiences."
+          },
+          "description": {
+            "description": "Optional internal note about the audience.",
+            "type": "string",
+            "maxLength": 1000
+          },
+          "members": {
+            "description": "Optional first customers, sent as one hashed list file. Omit for an empty audience (accounts with small audiences enabled), then add members.",
+            "minItems": 1,
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "description": "Customer email address. Trimmed and lowercased, then hashed.",
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "phone": {
+                  "description": "Customer phone number in E.164 form, with + and the country code. Hashed.",
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "email_sha256": {
+                  "description": "SHA-256 of a normalized email, 64 hexadecimal characters.",
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "phone_number_sha256": {
+                  "description": "SHA-256 of an E.164 phone number, 64 hexadecimal characters.",
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+            "description": "A UUID you choose for this exact change. Keep it for the preview, the confirmation and any later reconciliation."
+          },
+          "confirm": {
+            "description": "false returns a saved preview and changes nothing. true applies only that exact preview after the person explicitly approved it.",
+            "default": false,
+            "type": "boolean"
+          },
+          "confirmationToken": {
+            "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "name",
+          "requestId"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_add_custom_audience_members",
+      "title": "openai ads add custom audience members",
+      "description": "Add up to 10,000 customers to a ready ChatGPT Ads custom audience. Emails and E.164 phones are normalized and SHA-256 hashed by this server; raw identifiers are never sent, kept or returned. The preview binds the audience's membership revision. Then poll openai_ads_get_audience_operation. Previews by default; confirm:true applies the saved preview once the person approves. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "customAudienceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,160}$",
+            "description": "Exact native ID of a ready custom audience in the configured account."
+          },
+          "members": {
+            "minItems": 1,
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "description": "Customer email address. Trimmed and lowercased, then hashed.",
+                  "type": "string",
+                  "maxLength": 320
+                },
+                "phone": {
+                  "description": "Customer phone number in E.164 form, with + and the country code. Hashed.",
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "email_sha256": {
+                  "description": "SHA-256 of a normalized email, 64 hexadecimal characters.",
+                  "type": "string",
+                  "maxLength": 128
+                },
+                "phone_number_sha256": {
+                  "description": "SHA-256 of an E.164 phone number, 64 hexadecimal characters.",
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "Customers, one identifier each: email, phone (E.164 with + and country code), or an existing SHA-256 digest (email_sha256, phone_number_sha256). This server normalizes and hashes them; raw values are never sent, kept or returned."
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+            "description": "A UUID you choose for this exact change. Keep it for the preview, the confirmation and any later reconciliation."
+          },
+          "confirm": {
+            "description": "false returns a saved preview and changes nothing. true applies only that exact preview after the person explicitly approved it.",
+            "default": false,
+            "type": "boolean"
+          },
+          "confirmationToken": {
+            "description": "The confirmationToken returned by the preview of these exact arguments. Required with confirm:true.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "customAudienceId",
+          "members",
           "requestId"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
@@ -6991,7 +7469,7 @@
             "description": "New name, 3 to 1,000 characters. The name is the only thing the call changes."
           },
           "confirm": {
-            "description": "false returns a preview and changes nothing. true applies the rename after the person approved it.",
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
             "default": false,
             "type": "boolean"
           }
@@ -7000,6 +7478,91 @@
           "adAccountId",
           "campaignId",
           "name"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_update_campaign_status",
+      "title": "openai ads update campaign status",
+      "description": "Pause or reactivate one ChatGPT Ads campaign. Previews by default and shows the current status; confirm:true applies it once the person approves. Reactivation needs OPENAI_ADS_ENABLE_ACTIVATION=true. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "campaignId": {
+            "type": "string",
+            "pattern": "^cmpn_[A-Za-z0-9_-]{1,128}$",
+            "description": "Native campaign ID (cmpn_) in the configured account."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active"
+            ],
+            "description": "paused stops delivery; active can start delivery and spend, and needs OPENAI_ADS_ENABLE_ACTIVATION=true. Only the status changes."
+          },
+          "confirm": {
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "campaignId",
+          "status"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -7074,7 +7637,7 @@
             "description": "New name, 3 to 1,000 characters. The name is the only thing the call changes."
           },
           "confirm": {
-            "description": "false returns a preview and changes nothing. true applies the rename after the person approved it.",
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
             "default": false,
             "type": "boolean"
           }
@@ -7083,6 +7646,91 @@
           "adAccountId",
           "adGroupId",
           "name"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_update_ad_group_status",
+      "title": "openai ads update ad group status",
+      "description": "Pause or reactivate one ChatGPT Ads ad group. Previews by default and shows the current status; confirm:true applies it once the person approves. Reactivation needs OPENAI_ADS_ENABLE_ACTIVATION=true. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "adGroupId": {
+            "type": "string",
+            "pattern": "^adgrp_[A-Za-z0-9_-]{1,128}$",
+            "description": "Native ad group ID (adgrp_) in the configured account."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active"
+            ],
+            "description": "paused stops delivery; active can start delivery and spend, and needs OPENAI_ADS_ENABLE_ACTIVATION=true. Only the status changes."
+          },
+          "confirm": {
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "adGroupId",
+          "status"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
@@ -7157,7 +7805,7 @@
             "description": "New name, 3 to 1,000 characters. The name is the only thing the call changes."
           },
           "confirm": {
-            "description": "false returns a preview and changes nothing. true applies the rename after the person approved it.",
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
             "default": false,
             "type": "boolean"
           }
@@ -7166,6 +7814,179 @@
           "adAccountId",
           "adId",
           "name"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_update_ad_status",
+      "title": "openai ads update ad status",
+      "description": "Pause or reactivate one ChatGPT Ads ad. Previews by default and shows the current status; confirm:true applies it once the person approves. Reactivation needs OPENAI_ADS_ENABLE_ACTIVATION=true. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "adId": {
+            "type": "string",
+            "pattern": "^ad_[A-Za-z0-9_-]{1,128}$",
+            "description": "Native ad ID (ad_) in the configured account."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "paused",
+              "active"
+            ],
+            "description": "paused stops delivery; active can start delivery and spend, and needs OPENAI_ADS_ENABLE_ACTIVATION=true. Only the status changes."
+          },
+          "confirm": {
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "adId",
+          "status"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": {}
+              },
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original tool result: parsed JSON when the text is JSON, otherwise the text or multiple MCP content blocks. Provider fields depend on the selected query."
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "openai_ads_update_campaign_budget",
+      "title": "openai ads update campaign budget",
+      "description": "Change the daily or lifetime budget of one ChatGPT Ads campaign, in major units of the account currency. The budget is the only thing that changes. Previews by default and shows the current budget; confirm:true applies it once the person approves. Nothing is retried automatically.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "adAccountId": {
+            "type": "string",
+            "pattern": "^adacct_[A-Za-z0-9_-]{1,128}$",
+            "description": "The adacct_ ID configured in OPENAI_ADS_ACCOUNT_ID. The API key is scoped to this one account; another ID is refused."
+          },
+          "campaignId": {
+            "type": "string",
+            "pattern": "^cmpn_[A-Za-z0-9_-]{1,128}$",
+            "description": "Native campaign ID (cmpn_) in the configured account."
+          },
+          "dailyBudget": {
+            "description": "New daily budget in major units of the account currency, for a campaign with a daily budget.",
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 10000000
+          },
+          "lifetimeBudget": {
+            "description": "New lifetime budget in major units of the account currency, for a campaign with a lifetime budget.",
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 100000000
+          },
+          "confirm": {
+            "description": "false returns a preview and changes nothing. true applies this change after the person approved it.",
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "adAccountId",
+          "campaignId"
         ],
         "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0 - 2026-12-10 - Reach, cost targets, audiences and status tools
+- `openai_ads_get_insights` accepts the reach and frequency metrics (`reach`, `frequency`, `click_reach`, `click_frequency`, `total_reach`, `total_frequency`, `unique_ctr`, `unique_cpc`, `cost_per_1000_reached`), also with a breakdown, and notes that reach is not additive.
+- Pinned contracts regenerated from the OpenAPI document retrieved on 2026-12-09, including the custom audience definitions.
+- Cost targets: `target_cpc` and `target_cpa` can be sent only to change the amount of an ad group's existing target. A fixed click bid that reads back as a target is confirmed as the request that produced it. Write context and write schema explain the change and the Max Bid retirement on 1 January 2027.
+- New write tools `openai_ads_update_campaign_status`, `openai_ads_update_ad_group_status` and `openai_ads_update_ad_status` pause or reactivate one entity and show its current status. Reactivation still requires `OPENAI_ADS_ENABLE_ACTIVATION=true`.
+- New write tool `openai_ads_update_campaign_budget` changes a daily or lifetime budget in major units of the account currency.
+- New write tools `openai_ads_create_custom_audience` and `openai_ads_add_custom_audience_members`. Emails and E.164 phones are normalized and SHA-256 hashed by this server before any request; raw identifiers are never sent, kept or returned.
+- A confirmed write throttled with HTTP 429 returns `outcome: "rate_limited"` with `retryAt`, and the same preview can be confirmed again.
+- `openai_ads_get_ad` and `openai_ads_get_ads` add `guidance.review` with the fix for a rejected review; `openai_ads_get_ad_group` and `openai_ads_get_ad_groups` add `guidance.bidding` for groups still on Max Bid.
+- Chat cards accept 4 to 6 distinct `file_ids`. A price on a chat card is refused, since ChatGPT Ads drops it, and a product template needs one.
+- Image uploads no longer require 640 x 640; OpenAI checks the size. A feed product update names the products missing from the feed.
+- A new ad group or ad missing from its parent inventory is read again twice before verification is reported incomplete.
+
 ## 1.0.2 - 2026-11-08 - Maintainer metadata update
 - List the getmcpads team as maintainer in `package.json`, the README and `SOURCE_SYNC.md`.
 - No change to tools, parameters, descriptions or runtime behaviour.
